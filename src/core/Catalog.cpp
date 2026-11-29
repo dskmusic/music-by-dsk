@@ -14,7 +14,7 @@ const std::vector<ModelSpec>& catalog()
           "Fast, lightweight instrumental generator (230M). Ideal for modest computers, loops and phrases. No vocals.",
           "CC-BY-4.0 (Google Magenta)",
           { { kHfMag + "magenta-rt2-small-q8_0.gguf", "magenta-rt2-small-q8_0.gguf", "0b09d7a32bbb0e389fc204dd7be996a5c908699db34fbf0b3eb42f27ae2d3d99", 1326277984 } },
-          "magenta-rt2-small-q8_0.gguf", 1.3, 4.0, 2.0, 1.5, false, 120 },
+          "magenta-rt2-small-q8_0.gguf", 1.3, 4.0, 2.0, 2.8, 0.6, false, 120 },
 
         { "magenta-base", "magenta_realtime_2", "light",
           "Magenta RealTime 2 Base (equilibrado)", "Magenta RealTime 2 Base (balanced)",
@@ -22,7 +22,7 @@ const std::vector<ModelSpec>& catalog()
           "Larger Magenta (2.4B): more detail and coherence than Small. Instrumental, no vocals.",
           "CC-BY-4.0 (Google Magenta)",
           { { kHfMag + "magenta-rt2-base-q8_0.gguf", "magenta-rt2-base-q8_0.gguf", "4b4068b02a2cabd31a3731f3f0730fbdf983f4fc8113f0e23a43ee7efca80db3", 3665006528 } },
-          "magenta-rt2-base-q8_0.gguf", 3.7, 8.0, 4.0, 4.0, false, 120 },
+          "magenta-rt2-base-q8_0.gguf", 3.7, 8.0, 4.0, 8.0, 3.0, false, 120 },
 
         { "ace-turbo", "ace_step", "quality",
           "ACE-Step 1.5 Turbo (calidad)", "ACE-Step 1.5 Turbo (quality)",
@@ -30,7 +30,7 @@ const std::vector<ModelSpec>& catalog()
           "High quality 48 kHz stereo, full songs. Supports vocals and lyrics (optional). Heavy: best with 8 GB VRAM, or patience on CPU.",
           "MIT (ACE-Step)",
           { { kHfAce + "ace-step-1.5-turbo-q8_0.gguf", "ace-step-1.5-turbo-q8_0.gguf", "1f0015f81c10a1182531e6207c7aeaa060b8cad3470a2f88daa3cb74ed636e63", 6185468096 } },
-          "", 6.2, 12.0, 8.0, 6.0, true, 300 },
+          "", 6.2, 12.0, 8.0, 5.6, 1.5, true, 300 },
 
         { "ace-turbo-bf16", "ace_step", "quality",
           "ACE-Step 1.5 Turbo (maxima calidad)", "ACE-Step 1.5 Turbo (maximum quality)",
@@ -38,7 +38,7 @@ const std::vector<ModelSpec>& catalog()
           "Same model unquantised (bf16): the highest fidelity. Needs a lot of RAM/VRAM.",
           "MIT (ACE-Step)",
           { { kHfAce + "ace-step-1.5-turbo-bf16.gguf", "ace-step-1.5-turbo-bf16.gguf", "7aa8cc911bb7e47647bba619cf25afc22a42e35c568a102cd9a3b28a54b94013", 10090406336 } },
-          "", 10.1, 16.0, 12.0, 8.0, true, 300 },
+          "", 10.1, 16.0, 12.0, 8.0, 2.0, true, 300 },
     };
     return c;
 }

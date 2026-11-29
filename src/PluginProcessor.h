@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "core/Catalog.h"
 #include "core/Dsp.h"
+#include "core/Jobs.h"
 
 namespace gx
 {
@@ -58,10 +59,18 @@ public:
     // ---- shared with the audio thread ----
     std::atomic<bool> standalonePlaying { false };
     std::atomic<bool> rewindRequest { false };
+    std::atomic<double> seekBeat { -1.0 };   // >= 0: jump the preview transport here (in quarter notes) and play
     std::atomic<double> hostBpm { 0.0 }, playBeat { 0.0 }, hostNumerator { 4.0 }, hostDenominator { 4.0 };
     std::atomic<bool> hostHasTransport { false }, hostIsPlaying { false };
     std::atomic<float> peak { 0.0f };
     double currentSampleRate() const { return hostSr; }
+
+    // Long jobs live here, not in the editor: closing the plugin window must not lose a generation or a download.
+    gx::GenParams genParams;
+    int genTakeIdx = 0;
+    std::vector<std::shared_ptr<gx::Clip>> genTakes;
+    std::unique_ptr<gx::Installer> installer;
+    std::unique_ptr<gx::Generator> generator;   // declared last: destroyed (and the engine killed) before everything it references
 
 private:
     struct PlayClip { juce::AudioBuffer<float> audio; double bpm = 120.0, lengthBeats = 16.0; bool loop = true; };

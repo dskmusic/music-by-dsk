@@ -217,7 +217,7 @@ public:
             g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 28, (int) r.getWidth() - 260, 32, juce::Justification::topLeft, 2);
             g.setColour (col::text.withAlpha (0.75f)); g.setFont (font (11.0f));
             g.drawText (L ("Disco ", "Disk ") + juce::String (m.diskGB, 1) + " GB  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  GPU " + juce::String (m.vramGB, 0) + " GB VRAM (" + L ("o solo CPU, mas lento", "or CPU only, slower") + ")  |  ~"
-                         + juce::String (m.cpuSlowdown, 1) + "x " + L ("duracion en CPU", "duration on CPU") + "  |  " + (m.vocals ? L ("voz opcional", "optional vocals") : L ("solo instrumental", "instrumental only")) + "  |  " + m.licence,
+                         + juce::String (m.cpuSlowdown, 1) + "x CPU / " + juce::String (m.gpuSlowdown, 1) + "x GPU " + L ("(tiempo por segundo de musica)", "(time per second of music)") + "  |  " + (m.vocals ? L ("voz opcional", "optional vocals") : L ("solo instrumental", "instrumental only")) + "  |  " + m.licence,
                          (int) r.getX() + 26, (int) r.getY() + 60, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
             (void) inst; y += 88;
         }
@@ -617,5 +617,89 @@ private:
     juce::TextEditor nameEd, promptEd, lyricsEd;
     juce::TextButton loadBtn, saveNewBtn, updateBtn, deleteBtn;
     juce::String status;
+};
+
+// ------------------------------------------------------------------ help
+class HelpDialog : public Overlay
+{
+public:
+    HelpDialog() : Overlay (980, 660, L ("AYUDA", "HELP"))
+    {
+        addAndMakeVisible (view);
+        view.setViewedComponent (&content, false);
+        view.setScrollBarsShown (true, false);
+        content.secs = {
+            { L ("EMPEZAR EN 4 PASOS", "QUICK START"),
+              L ("1. La primera vez se abre el panel de modelos: elige uno (el ligero va bien en equipos modestos), mira el espacio que ocupa y elige la carpeta de descarga.\n"
+                 "2. Escribe un prompt: estilo, ambiente, instrumentos y producción (en inglés funciona mejor). Si no sabes qué escribir, usa Guía de prompts o Sorpréndeme.\n"
+                 "3. Elige LOOP / FRASE o PISTA COMPLETA, y cuántos compases quieres. Pulsa GENERAR.\n"
+                 "4. Cuando termine, pulsa play (o arranca tu DAW) y arrastra la onda a tu proyecto.",
+                 "1. The first time, the models panel opens: pick one (the light one runs well on modest computers), check the space it needs and choose the download folder.\n"
+                 "2. Write a prompt: style, mood, instruments and production (English works best). If you are stuck, use Prompt guide or Surprise me.\n"
+                 "3. Choose LOOP / PHRASE or FULL TRACK, and how many bars you want. Press GENERATE.\n"
+                 "4. When it finishes, press play (or start your DAW) and drag the waveform into your project.") },
+            { L ("LOOP O PISTA COMPLETA", "LOOP OR FULL TRACK"),
+              L ("LOOP / FRASE: 1 a 16 compases, pensado para tener una línea de bajo, una batería o una idea de arreglo que se repite sin cortes. PISTA COMPLETA: una pieza entera (decenas de compases); tarda más. Todo se mide en compases, no en segundos.",
+                 "LOOP / PHRASE: 1 to 16 bars, meant for a bass line, a drum loop or an arrangement idea that repeats seamlessly. FULL TRACK: a whole piece (dozens of bars); it takes longer. Everything is measured in bars, not seconds.") },
+            { L ("TEMPO Y DAW", "TEMPO AND DAW"),
+              L ("Como plugin, el tempo y el compás vienen del DAW (activa «Sync DAW»). En el Standalone eliges el tempo con el control Tempo. Los modelos no siguen el BPM al pie de la letra, así que al terminar la app mide el tempo real, lo ajusta a tu rejilla y recorta a compases exactos. Si la música no tiene un pulso claro (ambiente, pads), solo se recorta. La reproducción va anclada al transporte del DAW; «Inicio (compases)» coloca el clip en la línea de tiempo.",
+                 "As a plugin, tempo and time signature come from the DAW (enable \"Host sync\"). In the Standalone you set the tempo with the Tempo control. Models do not follow the BPM exactly, so when it finishes the app measures the real tempo, stretches it onto your grid and trims it to exact bars. If the music has no clear pulse (ambient, pads) it is only trimmed. Playback is locked to the DAW transport; \"Start (bars)\" places the clip on the timeline.") },
+            { L ("MODELOS Y VELOCIDAD", "MODELS AND SPEED"),
+              L ("Magenta RealTime 2 Small: ligero, solo instrumental, muy rápido incluso en una GTX 1650 (en esa tarjeta genera más rápido que tiempo real). ACE-Step 1.5 Turbo: más calidad, admite voz y letra, pero es pesado: con menos de 8 GB de VRAM se ejecuta en CPU (unas 6 veces la duración de la música). El cómputo es automático: usa la GPU y, si no cabe o falla, pasa a la CPU. Puedes forzarlo en Ajustes. Los modelos se descargan una vez, con reanudación y verificación; los comparten el plugin y el Standalone.",
+                 "Magenta RealTime 2 Small: light, instrumental only, very fast even on a GTX 1650 (on that card it renders faster than real time). ACE-Step 1.5 Turbo: higher quality, supports vocals and lyrics, but heavy: with less than 8 GB of VRAM it runs on the CPU (about 6 times the length of the music). Compute is automatic: it uses the GPU and falls back to the CPU if it does not fit or fails. You can force it in Settings. Models download once, with resume and verification, and are shared by the plugin and the Standalone.") },
+            { L ("VOZ Y LETRA", "VOCALS AND LYRICS"),
+              L ("Están desactivadas por defecto (instrumental). Solo se pueden activar con ACE-Step 1.5: elige ese modelo arriba, marca «Voz y letra» y escribe la letra (una línea por verso, con [verse], [chorus]...). Elige el idioma de la voz en Avanzado.",
+                 "They are off by default (instrumental). They can only be enabled with ACE-Step 1.5: choose that model at the top, tick \"Vocals and lyrics\" and write the lyrics (one line per verse, with [verse], [chorus]...). Choose the vocal language in Advanced.") },
+            { L ("PROMPTS", "PROMPTS"),
+              L ("Guía de prompts: bloques de estilo, ánimo, instrumentos y producción, y prompts completos. Sorpréndeme: un prompt de ejemplo al azar. Mis prompts: guarda, carga, edita y borra tus prompts (lo que borra o sobrescribe pide confirmación). Para una línea suelta pide «drums only, no melody» o «bass only».",
+                 "Prompt guide: building blocks for style, mood, instruments and production, plus full prompts. Surprise me: a random example prompt. My prompts: save, load, edit and delete your own prompts (anything that deletes or overwrites asks for confirmation). For a lone line ask for \"drums only, no melody\" or \"bass only\".") },
+            { L ("AVANZADO", "ADVANCED"),
+              L ("Pasos, semilla (la misma semilla repite el resultado), variaciones (varias versiones seguidas, T1-T4), creatividad, top-p, top-k, repetición, sampler, shift, prompt negativo, idioma de la voz, cómputo, ajuste automático de tempo y crossfade del loop.",
+                 "Steps, seed (the same seed repeats the result), variations (several takes in a row, T1-T4), creativity, top-p, top-k, repetition, sampler, shift, negative prompt, vocal language, compute, automatic tempo lock and loop crossfade.") },
+            { L ("RESULTADOS", "RESULTS"),
+              L ("Arrastra la onda al DAW: es un WAV de 24 bits ya ajustado a tus compases. También se guarda en la carpeta de resultados (Abrir carpeta) y dentro de tu proyecto, así que al reabrirlo sigue ahí. Si cierras la ventana del plugin durante una generación, ésta continúa.",
+                 "Drag the waveform into the DAW: it is a 24-bit WAV already fitted to your bars. It is also saved in the results folder (Open folder) and inside your project, so it is still there when you reopen it. If you close the plugin window during a generation, it keeps running.") },
+            { L ("PROBLEMAS FRECUENTES", "TROUBLESHOOTING"),
+              L ("• Error del motor: pulsa «Abrir registro» (aparece junto al estado) y comparte el contenido.\n• La descarga se corta: vuelve a pulsar Descargar; se reanuda.\n• No se puede escribir en la carpeta de modelos: elige otra en el panel de modelos.\n• Va lento: usa el modelo ligero o reduce los compases.\n• Windows SmartScreen: «Más información» → «Ejecutar de todas formas» (los binarios no están firmados).\n• Restaurar todo: Ajustes → Restaurar valores por defecto.",
+                 "• Engine error: press \"Open log\" (next to the status) and share its contents.\n• The download stops: press Download again; it resumes.\n• Cannot write to the models folder: choose another one in the models panel.\n• It is slow: use the light model or fewer bars.\n• Windows SmartScreen: \"More info\" → \"Run anyway\" (the binaries are not code-signed).\n• Reset everything: Settings → Restore defaults.") },
+            { L ("CRÉDITOS", "CREDITS"),
+              L ("Music by DSK es software libre (GPLv3) de DSK Music — www.dskmusic.com. Motor: audio.cpp (Apache-2.0). Modelos: ACE-Step 1.5 (MIT) y Magenta RealTime 2 de Google (CC-BY-4.0). Más detalles en Ajustes.",
+                 "Music by DSK is free software (GPLv3) by DSK Music — www.dskmusic.com. Engine: audio.cpp (Apache-2.0). Models: ACE-Step 1.5 (MIT) and Google Magenta RealTime 2 (CC-BY-4.0). More details in Settings.") },
+        };
+    }
+    void resized() override { Overlay::resized(); view.setBounds (panel().reduced (24, 0).withTrimmedTop (56).withTrimmedBottom (16)); content.setWidth (juce::jmax (300, view.getMaximumVisibleWidth() - 4)); }
+
+private:
+    struct Content : public juce::Component
+    {
+        std::vector<std::pair<juce::String, juce::String>> secs;
+        std::vector<int> heights;
+        void layoutOne (const juce::String& body, int w, juce::TextLayout& tl) const
+        {
+            juce::AttributedString as; as.setLineSpacing (2.5f);
+            as.append (body, font (13.0f), col::text.withAlpha (0.92f));
+            tl.createLayout (as, (float) w);
+        }
+        void setWidth (int w)
+        {
+            heights.clear(); int y = 0;
+            for (auto& sc : secs) { juce::TextLayout tl; layoutOne (sc.second, w, tl); heights.push_back ((int) std::ceil (tl.getHeight())); y += 30 + heights.back() + 18; }
+            setSize (w, y + 10);
+        }
+        void paint (juce::Graphics& g) override
+        {
+            int y = 0; size_t i = 0;
+            for (auto& sc : secs)
+            {
+                g.setColour (col::accent); g.setFont (techFont (14.0f));
+                g.drawText (sc.first, 0, y, getWidth(), 22, juce::Justification::centredLeft); y += 30;
+                juce::TextLayout tl; layoutOne (sc.second, getWidth(), tl);
+                tl.draw (g, juce::Rectangle<float> (0.0f, (float) y, (float) getWidth(), (float) heights[i]));
+                y += heights[i] + 18; ++i;
+            }
+        }
+    };
+    juce::Viewport view;
+    Content content;
 };
 }

@@ -59,6 +59,7 @@ void MusicProcessor::pushPlayClip()
 
 void MusicProcessor::setClip (std::shared_ptr<gx::Clip> c)
 {
+    standalonePlaying = false; rewindRequest = true;   // generating or switching takes: back to the start, stopped
     uiClip = std::move (c);
     pushPlayClip();
 }
@@ -98,9 +99,13 @@ void MusicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 if (auto ts = pos->getTimeSignature()) { num = ts->numerator; den = ts->denominator; }
             }
     hostHasTransport = havePos;
-    if (! havePos)
+    if (rewindRequest.exchange (false)) internalBeat = 0.0;
+    const double seek = seekBeat.exchange (-1.0);
+    if (seek >= 0.0) { internalBeat = seek; standalonePlaying = true; }
+    if (havePos && isPlaying) standalonePlaying = false;                 // the host's transport wins while it plays
+    const bool useInternal = ! havePos || (! isPlaying && standalonePlaying.load());
+    if (useInternal)
     {
-        if (rewindRequest.exchange (false)) internalBeat = 0.0;
         isPlaying = standalonePlaying.load();
         ppq = internalBeat;
     }
@@ -114,6 +119,7 @@ void MusicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     auto pc = playing;                       // local copy (message thread keeps another reference)
     float pk = 0.0f;
+    bool endHit = false;
     if (pc != nullptr && pc->audio.getNumSamples() > 8 && (isPlaying || env > 1e-4))
     {
         const int len = pc->audio.getNumSamples(), nch = pc->audio.getNumChannels();
@@ -145,11 +151,13 @@ void MusicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             pk = juce::jmax (pk, std::abs (o0[i]), o1 != nullptr ? std::abs (o1[i]) : 0.0f);
             beat += beatPerSample;
         }
+        if (useInternal && isPlaying && ! doLoop && (beat - offBeats) >= pc->lengthBeats) endHit = true;
     }
     else
         beat += n * beatPerSample * (isPlaying ? 1.0 : 0.0);
     if (isPlaying) lastBeat = beat;
-    if (! havePos && isPlaying) internalBeat += n * beatPerSample;
+    if (useInternal && isPlaying) internalBeat += n * beatPerSample;
+    if (endHit) { standalonePlaying = false; rewindRequest = true; }
     playBeat = isPlaying ? ppq : lastBeat;
     const float old = peak.load();
     peak = juce::jmax (pk, old * 0.92f);

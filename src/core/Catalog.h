@@ -22,7 +22,7 @@ struct ModelSpec
     std::vector<FileSpec> files;
     juce::String modelArg;                  // path under <models>/<id>/ passed to --model ("" = the folder itself)
     double diskGB, ramGB, vramGB;           // vramGB = what a GPU needs to run it fully on the GPU
-    double cpuSlowdown;                     // measured/estimated: seconds of compute per second of music on a modest PC
+    double cpuSlowdown, gpuSlowdown;        // seconds of compute per second of music (i5-9400F CPU / GTX 1650 4 GB; * = estimate, not measured)
     bool vocals;                            // can sing lyrics
     int maxSeconds;
 };

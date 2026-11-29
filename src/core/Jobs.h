@@ -12,7 +12,7 @@ public:
     struct State { juce::String phase; double progress = 0.0; bool done = false, failed = false; juce::String error; };
 
     Installer (Settings& s, const juce::String& modelId) : juce::Thread ("MBD installer"), settings (s), model (modelId) {}
-    ~Installer() override { signalThreadShouldExit(); stopThread (4000); }
+    ~Installer() override { signalThreadShouldExit(); stopThread (8000); }
     State state() const { std::lock_guard<std::mutex> l (m); return st; }
     void run() override;
 
@@ -51,7 +51,7 @@ class Generator : public juce::Thread
 {
 public:
     Generator (Settings& s, const GenParams& p) : juce::Thread ("MBD generator"), settings (s), params (p) {}
-    ~Generator() override { signalThreadShouldExit(); stopThread (4000); }
+    ~Generator() override { cancel(); stopThread (8000); }   // kills the engine process too
     void run() override;
     void cancel();   // thread-safe: also kills the engine process, because a silent engine blocks the reader
     float progress() const;

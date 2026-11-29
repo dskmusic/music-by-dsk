@@ -34,7 +34,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     gx::uiEnglish() = forcedLanguage().isNotEmpty() ? forcedLanguage() == "en" : settings.english();
     setLookAndFeel (&lnf);
     addAndMakeVisible (root);
-    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &fullBtn, &loopBtn, &layerBtn,
+    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &fullBtn, &loopBtn, &layerBtn,
                                                               &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &syncToggle, &loopToggle, &vocalsToggle,
                                                               &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
@@ -84,6 +84,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
 
     modelBtn.onClick = [this] { openOverlay (2); };
     settingsBtn.onClick = [this] { openOverlay (3); };
+    helpBtn.onClick = [this] { openOverlay (6); };
     guideBtn.onClick = [this] { openOverlay (1); };
     advBtn.onClick = [this] { openOverlay (4); };
     promptsBtn.onClick = [this] { openOverlay (5); };
@@ -102,28 +103,39 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     for (size_t i = 0; i < takeBtns.size(); ++i)
     {
         takeBtns[i].setClickingTogglesState (true); takeBtns[i].setRadioGroupId (12);
-        takeBtns[i].onClick = [this, i] { if (i < takes.size()) { proc.setClip (takes[i]); stage.setClip (takes[i]); } };
+        takeBtns[i].onClick = [this, i] { if (i < proc.genTakes.size()) { proc.setClip (proc.genTakes[i]); stage.setClip (proc.genTakes[i]); } };
     }
-    stage.progressFn = [this] { return generator ? (float) (takeIdx + generator->progress()) / (float) juce::jmax (1, gp.takes) : 0.0f; };
+    stage.progressFn = [this] { return proc.generator ? (float) (proc.genTakeIdx + proc.generator->progress()) / (float) juce::jmax (1, gp.takes) : 0.0f; };
     stage.phaseFn = [this]
     {
-        const auto ph = generator ? generator->phase() : juce::String();
-        return gp.takes > 1 ? L ("Version ", "Take ") + juce::String (takeIdx + 1) + "/" + juce::String (gp.takes) + "  -  " + ph : ph;
+        const auto ph = proc.generator ? proc.generator->phase() : juce::String();
+        return gp.takes > 1 ? L ("Version ", "Take ") + juce::String (proc.genTakeIdx + 1) + "/" + juce::String (gp.takes) + "  -  " + ph : ph;
     };
-    stage.onCancel = [this] { if (generator) generator->cancel(); };
+    stage.onCancel = [this] { if (proc.generator) proc.generator->cancel(); };
 
     root.painter = [this] (juce::Graphics& g) { g.fillAll (col::bg); paintHeader (g); paintCards (g); };
     tooltips = std::make_unique<juce::TooltipWindow> (&root, 600);
+    setWantsKeyboardFocus (true);
+    for (auto* c : root.getChildren()) if (dynamic_cast<juce::Button*> (c) != nullptr) c->setWantsKeyboardFocus (false);
+    for (auto& t : takeBtns) t.setWantsKeyboardFocus (false);
     loadUi();
     applyLanguage();
     stage.setClip (proc.getClip());
-    if (auto c = proc.getClip()) { takes = { c }; }
-    if (! proc.isStandalone()) constrainer.setFixedAspectRatio ((double) kDesignW / kDesignH);   // the Standalone window takes any shape and can be maximised
+    if (auto c = proc.getClip()) { proc.genTakes = { c }; }
+    if (! proc.isStandalone()) constrainer.setFixedAspectRatio ((double) kDesignW / kDesignH);   // the Standalone window proc.genTakes any shape and can be maximised
     constrainer.setSizeLimits (kDesignW / 2, kDesignH / 2, 4096, 2400);
     setConstrainer (&constrainer);
     setResizable (true, true);
     setSize (kDesignW, kDesignH);
     updateEnabled();
+    if (proc.generator != nullptr)   // the window was closed during a generation: pick it up again
+    {
+        gp = proc.genParams; generating = true; stage.setBusy (true);
+        juce::Component::SafePointer<MusicEditor> sp (this);
+        proc.generator->onFinished = [sp] { if (sp != nullptr) sp->onTakeDone(); };
+        if (! proc.generator->isThreadRunning()) juce::MessageManager::callAsync ([sp] { if (sp != nullptr) sp->onTakeDone(); });
+        updateEnabled();
+    }
     startTimerHz (30);
 }
 
@@ -131,8 +143,7 @@ MusicEditor::~MusicEditor()
 {
     stopTimer();
     saveUi();
-    generator.reset();
-    installer.reset();
+    if (proc.generator != nullptr) proc.generator->onFinished = nullptr;   // jobs keep running without a window
     setLookAndFeel (nullptr);
 }
 
@@ -146,8 +157,9 @@ void MusicEditor::resized()
 
 void MusicEditor::layout()
 {
-    modelBtn.setBounds (700, 16, 330, 32);
-    settingsBtn.setBounds (1044, 16, 120, 32);
+    modelBtn.setBounds (590, 16, 310, 32);
+    helpBtn.setBounds (910, 16, 110, 32);
+    settingsBtn.setBounds (1030, 16, 134, 32);
     cardPrompt = { 16, 76, 456, 226 };
     prompt.setBounds (32, 104, 424, 118);
     guideBtn.setBounds (32, 232, 100, 30); surpriseBtn.setBounds (140, 232, 100, 30); promptsBtn.setBounds (248, 232, 100, 30); advBtn.setBounds (356, 232, 100, 30);
@@ -190,10 +202,11 @@ void MusicEditor::applyLanguage()
     syncToggle.setButtonText (L ("Sync DAW", "Host sync")); loopToggle.setButtonText (L ("Loop", "Loop"));
     vocalsToggle.setButtonText (L ("Voz y letra (desactivada = instrumental)", "Vocals and lyrics (off = instrumental)"));
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
-    playBtn.setButtonText (L ("PLAY", "PLAY")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
+    playBtn.setButtonText (proc.isStandalone() ? L ("PLAY", "PLAY") : L ("PREESC.", "PREVIEW")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
     logBtn.setButtonText (L ("Abrir registro", "Open log"));
     folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (soon)"); stemsBtn.setButtonText ("Stems (soon)");
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
+    helpBtn.setButtonText (L ("AYUDA", "HELP"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
     stage.repaint(); repaint();
 }
@@ -230,7 +243,7 @@ void MusicEditor::updateEnabled()
     if (! canVoice && vocalsToggle.getToggleState()) vocalsToggle.setToggleState (false, juce::dontSendNotification);
     const bool standalone = proc.isStandalone();
     syncToggle.setVisible (! standalone);
-    for (auto* b : { &playBtn, &stopBtn, &rewindBtn }) b->setVisible (standalone);
+    for (auto* b : { &playBtn, &stopBtn, &rewindBtn }) b->setVisible (true);   // in a plugin they preview the clip when the host is stopped
     const bool hostLive = ! standalone && proc.hostHasTransport.load() && syncToggle.getToggleState();
     bpmSlider.setEnabled (! hostLive); sigBox.setEnabled (! hostLive);
     fullBtn.setToggleState (! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (gp.loop, juce::dontSendNotification);
@@ -238,7 +251,7 @@ void MusicEditor::updateEnabled()
     generateBtn.setEnabled (! generating);
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? L ("GENERAR", "GENERATE") : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
-    for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < takes.size() && takes.size() > 1); }
+    for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
 }
 
 juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
@@ -268,7 +281,7 @@ void MusicEditor::startGenerate()
         gp.bars = juce::jmax (1, (int) maxBars); barsSlider.setValue (gp.bars, juce::dontSendNotification);
         toast (L ("Este modelo admite como maximo ", "This model supports at most ") + juce::String (gp.bars) + L (" compases a este tempo.", " bars at this tempo."));
     }
-    takes.clear(); takeIdx = 0; generating = true;
+    proc.genTakes.clear(); proc.genTakeIdx = 0; generating = true; proc.genParams = gp;
     updateEnabled();
     startTake();
 }
@@ -276,24 +289,24 @@ void MusicEditor::startGenerate()
 void MusicEditor::startTake()
 {
     GenParams p = gp;
-    if (p.seed >= 0) p.seed += takeIdx;
-    generator = std::make_unique<Generator> (settings, p);
-    generator->onFinished = [sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->onTakeDone(); };
+    if (p.seed >= 0) p.seed += proc.genTakeIdx;
+    proc.generator = std::make_unique<Generator> (settings, p);
+    proc.generator->onFinished = [sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->onTakeDone(); };
     stage.setBusy (true);
     genStart = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    generator->startThread();
+    proc.generator->startThread();
 }
 
 void MusicEditor::onTakeDone()
 {
-    if (generator == nullptr) return;
-    const auto& r = generator->result();
+    if (proc.generator == nullptr) return;
+    const auto& r = proc.generator->result();
     if (! r.ok)
     {
         lastFailed = ! r.cancelled;
         info = r.cancelled ? L ("Generacion cancelada.", "Generation cancelled.")
                            : L ("Error del motor (detalles en el registro): ", "Engine error (details in the log): ") + r.error.replaceCharacters ("\r\n", "  ").trim().substring (0, 150);
-        generator.reset(); generating = false; stage.setBusy (false); updateEnabled(); repaint();
+        proc.generator.reset(); generating = false; stage.setBusy (false); updateEnabled(); repaint();
         return;
     }
     auto clip = std::make_shared<Clip>();
@@ -307,11 +320,11 @@ void MusicEditor::onTakeDone()
          + (r.detectedBpm > 0 ? L ("tempo detectado ", "detected tempo ") + juce::String (r.detectedBpm, 1) + " BPM, " + L ("ajustado x", "stretched x") + juce::String (r.stretch, 3)
                               : L ("sin pulso claro: sin ajuste de tempo (solo recorte a compases)", "no clear pulse: tempo not adjusted (trimmed to bars only)"));
     lastFailed = false;
-    takes.push_back (clip);
+    proc.genTakes.push_back (clip);
     proc.setClip (clip); stage.setClip (clip);
-    for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setToggleState (i + 1 == takes.size(), juce::dontSendNotification);
-    generator.reset();
-    if (++takeIdx < gp.takes) { startTake(); updateEnabled(); return; }
+    for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setToggleState (i + 1 == proc.genTakes.size(), juce::dontSendNotification);
+    proc.generator.reset();
+    if (++proc.genTakeIdx < gp.takes) { startTake(); updateEnabled(); return; }
     finishBatch();
 }
 
@@ -329,8 +342,8 @@ void MusicEditor::toast (const juce::String& s)
 
 void MusicEditor::startInstall (const juce::String& id)
 {
-    installer = std::make_unique<Installer> (settings, id);
-    installer->startThread();
+    proc.installer = std::make_unique<Installer> (settings, id);
+    proc.installer->startThread();
     pendingModel = id;
 }
 
@@ -366,10 +379,10 @@ void MusicEditor::openOverlay (int which)
         }));
     else if (which == 2)
         showOverlay (std::make_unique<ModelDialog> (settings,
-            [this] { return installer ? installer->state() : Installer::State {}; },
-            [this] { return installer != nullptr && ! installer->state().done; },
+            [this] { return proc.installer ? proc.installer->state() : Installer::State {}; },
+            [this] { return proc.installer != nullptr && ! proc.installer->state().done; },
             [this] (const juce::String& id) { startInstall (id); },
-            [this] { if (installer) installer->signalThreadShouldExit(); },
+            [this] { if (proc.installer) proc.installer->signalThreadShouldExit(); },
             [this] (const juce::String& id) { useModel (id); }));
     else if (which == 3)
         showOverlay (std::make_unique<SettingsDialog> (settings,
@@ -382,6 +395,8 @@ void MusicEditor::openOverlay (int which)
             [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->resetToDefaults(); }); }));
     else if (which == 4)
         showOverlay (std::make_unique<AdvancedDialog> (gp, [this] { dirty = true; }));
+    else if (which == 6)
+        showOverlay (std::make_unique<HelpDialog>());
     else if (which == 5)
         showOverlay (std::make_unique<PromptsDialog> (settings, PromptItem { juce::String(), prompt.getText(), lyrics.getText() },
             [this] (const PromptItem& it) { prompt.setText (it.prompt, true); lyrics.setText (it.lyrics, true); dirty = true; }));
@@ -445,7 +460,7 @@ void MusicEditor::saveUi()
 void MusicEditor::setDemoState (const juce::String& text, std::shared_ptr<Clip> clip)
 {
     prompt.setText (text, false);
-    if (clip) { takes = { clip }; proc.setClip (clip); stage.setClip (clip); }
+    if (clip) { proc.genTakes = { clip }; proc.setClip (clip); stage.setClip (clip); }
     updateEnabled();
 }
 
@@ -454,14 +469,14 @@ void MusicEditor::timerCallback()
     ++tick;
     if (dirty && tick % 15 == 0) { dirty = false; saveUi(); }
     if (tick % 60 == 0) proc.purgeRetired();
-    if (installer && installer->state().done)
+    if (proc.installer && proc.installer->state().done)
     {
-        const auto st = installer->state();
+        const auto st = proc.installer->state();
         if (! st.failed)
         {
             if (pendingModel.isNotEmpty() && (settings.activeModel().isEmpty() || ! isModelInstalled (settings, *findModel (settings.activeModel())))) settings.setActiveModel (pendingModel);
             pendingModel = {};
-            if (tick % 2 == 0) { installer.reset(); updateEnabled(); repaint(); }
+            if (tick % 2 == 0) { proc.installer.reset(); updateEnabled(); repaint(); }
         }
     }
     if (tick == 8 && ! forcedLanguage().isNotEmpty())
@@ -470,24 +485,26 @@ void MusicEditor::timerCallback()
         if (s == nullptr || ! isModelInstalled (settings, *s) || ! isWorkerInstalled (settings)) openOverlay (2);   // first run: offer the models
     }
     if (tick % 6 == 0) { updateEnabled(); }
+    if (tick % 10 == 0 && overlay == nullptr && juce::Component::getCurrentlyFocusedComponent() == nullptr && isShowing()) grabKeyboardFocus();
     if (tick % 3 == 0 || generating) root.repaint (cardInfo.getUnion (cardTransport)); // info + meter
     if (toastUntil > 0.0 && juce::Time::getMillisecondCounterHiRes() * 0.001 > toastUntil) { toastUntil = 0.0; toastText = {}; toastLabel.setVisible (false); }
 }
 
 void MusicEditor::paintHeader (juce::Graphics& g)
 {
-    // mark: five bars forming a rising waveform + a note head
-    const float x0 = 22.0f, base = 46.0f;
-    const float hs[5] = { 14.0f, 26.0f, 38.0f, 22.0f, 12.0f };
+    // mark: seven symmetric bars = a waveform (the middle one is the loudest); gradient coral -> violet -> cyan
+    const float x0 = 18.0f, base = 56.0f, pitch = 9.0f;
+    const float hs[7] = { 12.0f, 22.0f, 34.0f, 44.0f, 34.0f, 22.0f, 12.0f };
     const double t = nowSeconds();
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         const float pulse = 1.0f + 0.10f * (float) std::sin (t * 2.0 + i * 0.8) * (generating ? 1.6f : 0.6f);
-        const juce::Colour c = col::accent.interpolatedWith (col::accent3, (float) i / 4.0f);
-        g.setColour (c.withAlpha (0.22f)); g.fillRoundedRectangle (x0 + i * 10.0f - 2, base - hs[i] * pulse - 2, 10.0f, hs[i] * pulse + 4, 4.0f);
-        g.setColour (c); g.fillRoundedRectangle (x0 + i * 10.0f, base - hs[i] * pulse, 6.0f, hs[i] * pulse, 3.0f);
+        const float u = (float) i / 6.0f;
+        const juce::Colour c = u < 0.5f ? col::accent.interpolatedWith (col::accent2, u * 2.0f) : col::accent2.interpolatedWith (col::accent3, (u - 0.5f) * 2.0f);
+        const float h = hs[i] * pulse, y = base - 24.0f - h * 0.5f;
+        g.setColour (c.withAlpha (0.22f)); g.fillRoundedRectangle (x0 + i * pitch - 2, y - 2, 10.0f, h + 4, 4.0f);
+        g.setColour (c); g.fillRoundedRectangle (x0 + i * pitch, y, 6.0f, h, 3.0f);
     }
-    g.setColour (col::phosphor); g.fillEllipse (x0 + 52.0f, base - 44.0f, 9.0f, 9.0f);
     juce::ColourGradient grad (juce::Colours::white, 92.0f, 0.0f, col::accent, 260.0f, 0.0f, false);
     g.setGradientFill (grad);
     g.setFont (techFont (30.0f));
@@ -523,10 +540,9 @@ void MusicEditor::paintCards (juce::Graphics& g)
     g.setFont (font (11.0f)); g.setColour (col::textDim);
     g.drawText (L ("Inicio (compases)", "Start (bars)"), 820, 494, 150, 16, juce::Justification::centredLeft);
     g.drawText (L ("Salida", "Output"), 990, 494, 150, 16, juce::Justification::centredLeft);
-    if (! proc.isStandalone())
     {
-        g.setFont (font (12.0f));
-        g.drawText (proc.hostIsPlaying.load() ? L ("DAW reproduciendo", "DAW playing") : L ("Esperando al transporte del DAW", "Waiting for the DAW transport"), 504, 508, 190, 34, juce::Justification::centredLeft);
+        g.setFont (font (11.0f));
+        g.drawText (proc.hostIsPlaying.load() ? L ("Sonando", "Playing") : L ("Espacio = play/pausa", "Space = play/pause"), 700, 548, 200, 14, juce::Justification::centredLeft);
     }
     // meter
     const float pk = juce::jlimit (0.0f, 1.0f, proc.peak.load() * 1.0f);
@@ -549,7 +565,7 @@ void MusicEditor::paintCards (juce::Graphics& g)
                       cardInfo.getX() + 16, cardInfo.getY() + 52, cardInfo.getWidth() - 32, 34, juce::Justification::topLeft, 2);
 }
 
-void MusicEditor::paint (juce::Graphics& g) { g.fillAll (col::bgDeep); }
+void MusicEditor::paint (juce::Graphics& g) { g.fillAll (col::bg); }   // same colour as the panel: the margins of a maximised window look seamless
 
 // Standalone: JUCE's window only shows minimise + close; add the maximise button and open at a size that fits the screen.
 void MusicEditor::parentHierarchyChanged()
@@ -558,6 +574,7 @@ void MusicEditor::parentHierarchyChanged()
     if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
     {
         w->setTitleBarButtonsRequired (juce::DocumentWindow::allButtons, false);
+        w->setBackgroundColour (col::bg);
         if (! sizedInWindow)
         {
             sizedInWindow = true;
@@ -573,4 +590,17 @@ void MusicEditor::parentHierarchyChanged()
             });
         }
     }
+}
+
+// Space = play/pause of the clip preview, unless a text field has the keyboard (then it types a space).
+bool MusicEditor::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::spaceKey && overlay == nullptr)
+    {
+        if (auto* f = juce::Component::getCurrentlyFocusedComponent())
+            if (dynamic_cast<juce::TextEditor*> (f) != nullptr || f->findParentComponentOfClass<juce::TextEditor>() != nullptr) return false;
+        playBtn.triggerClick();
+        return true;
+    }
+    return false;
 }

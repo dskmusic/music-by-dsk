@@ -33,8 +33,50 @@ static int zeroCrossings (const juce::AudioBuffer<float>& b)
     return z;
 }
 
+// soft, swung drum pattern + a pad: harder than a click track
+static juce::AudioBuffer<float> softGroove (double bpm, double seconds, double sr)
+{
+    juce::AudioBuffer<float> b (2, (int) (seconds * sr)); b.clear();
+    juce::Random rnd (11);
+    const double beat = 60.0 / bpm * sr;
+    auto hit = [&] (double at, float amp, bool kick)
+    {
+        const int i0 = (int) at;
+        for (int i = 0; i < (int) ((kick ? 0.12 : 0.05) * sr) && i0 + i < b.getNumSamples(); ++i)
+        {
+            const float env = std::exp (-(float) i / ((kick ? 0.03f : 0.008f) * (float) sr));
+            const float v = kick ? std::sin (juce::MathConstants<float>::twoPi * 60.0f * (float) i / (float) sr) * env : (rnd.nextFloat() * 2.0f - 1.0f) * env;
+            for (int c = 0; c < 2; ++c) b.addSample (c, i0 + i, v * amp);
+        }
+    };
+    for (int k = 0; k * beat < b.getNumSamples(); ++k)
+    {
+        hit (k * beat, 0.35f, k % 2 == 0);                       // soft kick on 1 and 3, snare-ish on 2 and 4
+        hit (k * beat + beat * 0.5 + beat * 0.12, 0.12f, false); // swung off-beat hat
+    }
+    for (int i = 0; i < b.getNumSamples(); ++i) { const float v = 0.08f * std::sin (juce::MathConstants<float>::twoPi * 220.0f * (float) i / (float) sr); b.addSample (0, i, v); b.addSample (1, i, v); }
+    return b;
+}
+
 static void testDsp()
 {
+    {   // the models drift 6-17 % from the asked tempo: the lock must still land on the grid
+        const double sr = 48000.0;
+        for (double actual : { 112.0, 92.0, 123.0 })
+        {
+            const auto g = softGroove (actual, 14.0, sr);
+            double conf = 0.0;
+            const double det = dsp::detectBpm (g, sr, 100.0 * 0.80, 100.0 * 1.25, &conf);
+            std::printf ("groove actual=%.1f det=%.2f conf=%.2f\n", actual, det, conf);
+            CHECK (std::abs (det - actual) < actual * 0.012);
+            dsp::FitOptions o; o.targetBpm = 100.0; o.bars = 4; o.loop = false; o.tempoLock = true;
+            auto fit = dsp::fitToGrid (g, sr, o);
+            CHECK (fit.audio.getNumSamples() == (int) std::llround (dsp::secondsForBars (4, 100, 4, 4) * sr));
+            double c2 = 0.0;
+            const double again = dsp::detectBpm (fit.audio, sr, 94.0, 106.0, &c2);
+            CHECK (std::abs (again - 100.0) < 1.0);                                  // after fitting, the music IS at the target tempo
+        }
+    }
     CHECK (std::abs (dsp::secondsForBars (4, 120, 4, 4) - 8.0) < 1e-9);
     CHECK (std::abs (dsp::secondsForBars (2, 90, 3, 4) - 4.0) < 1e-9);
     CHECK (std::abs (dsp::barSeconds (120, 6, 8) - 1.5) < 1e-9);
@@ -47,6 +89,7 @@ static void testDsp()
     // a steady pad has no pulse: must not be "detected"
     double confPad = 0.0;
     dsp::detectBpm (sine (220.0, 10.0, sr), sr, 80.0, 100.0, &confPad);
+    std::printf ("pad conf=%.2f\n", confPad);
     CHECK (confPad < 1.8);
 
     auto s = sine (440.0, 4.0, sr);
@@ -108,6 +151,23 @@ static void testProcessor()
     p.standalonePlaying = false;
     for (int i = 0; i < 40; ++i) p.processBlock (b, m);      // release ramp
     CHECK (b.getMagnitude (0, 256) < 1e-3f);
+    {   // a clip played once stops and rewinds by itself; Stop and a new clip also go back to the start
+        auto once = std::make_shared<Clip>();
+        once->audio = sine (300.0, dsp::secondsForBars (1, 120, 4, 4), 48000.0); once->sampleRate = 48000.0; once->bpm = 120.0; once->bars = 1; once->loop = false;
+        p.setClip (once);
+        p.processBlock (b, m);
+        p.standalonePlaying = true;
+        for (int i = 0; i < 420; ++i) p.processBlock (b, m);          // > 2 s: the end has been reached
+        CHECK (! p.standalonePlaying.load());
+        p.standalonePlaying = true;                                    // press play again: it must sound at once, no manual rewind
+        float pk2 = 0.0f;
+        for (int i = 0; i < 40; ++i) { p.processBlock (b, m); pk2 = juce::jmax (pk2, b.getMagnitude (0, 256)); }
+        CHECK (pk2 > 0.2f);
+        p.standalonePlaying = false; p.rewindRequest = true;           // Stop
+        p.processBlock (b, m);
+        p.setClip (clip);                                              // generating again also stops and rewinds
+        CHECK (! p.standalonePlaying.load());
+    }
     // state round trip keeps the clip
     juce::MemoryBlock mb; p.getStateInformation (mb);
     MusicProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
@@ -124,17 +184,20 @@ static juce::Image makeIcon (int sz)
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a2040), s * 0.2f, 0.0f, juce::Colour (0xff080a16), s * 0.8f, s, false));
     g.fillRoundedRectangle (r, s * 0.2f);
     g.setColour (juce::Colour (0x40ffffff)); g.drawRoundedRectangle (r.reduced (1.0f), s * 0.2f, s * 0.008f);
-    const float hs[5] = { 0.20f, 0.36f, 0.55f, 0.32f, 0.18f };
-    const juce::Colour c0 (0xffff7a59), c1 (0xff3cd6e6);
-    for (int i = 0; i < 5; ++i)
+    // seven symmetric bars (a waveform, loudest in the middle), centred above the name
+    const float hs[7] = { 0.14f, 0.26f, 0.40f, 0.52f, 0.40f, 0.26f, 0.14f };
+    const juce::Colour cA (0xffff7a59), cB (0xff8a6bff), cC (0xff3cd6e6);
+    const float pitch = 0.098f, bw = 0.066f, x0 = 0.5f - (6 * pitch + bw) * 0.5f, cy = 0.40f;
+    g.setGradientFill (juce::ColourGradient (cB.withAlpha (0.22f), s * 0.5f, s * cy, juce::Colour (0x00000000), s * 0.5f, s * 0.04f, true));
+    g.fillRect (s * 0.10f, s * 0.08f, s * 0.80f, s * 0.64f);
+    for (int i = 0; i < 7; ++i)
     {
-        const float x = s * (0.20f + 0.13f * i), h = s * hs[i] * 1.15f, y = s * 0.62f - h;
-        const auto c = c0.interpolatedWith (c1, i / 4.0f);
-        g.setColour (c.withAlpha (0.28f)); g.fillRoundedRectangle (x - s * 0.02f, y - s * 0.02f, s * 0.10f, h + s * 0.04f, s * 0.05f);
-        g.setColour (c); g.fillRoundedRectangle (x, y, s * 0.065f, h, s * 0.032f);
+        const float u = i / 6.0f, h = s * hs[i], x = s * (x0 + pitch * i), y = s * cy - h * 0.5f;
+        const auto c = u < 0.5f ? cA.interpolatedWith (cB, u * 2.0f) : cB.interpolatedWith (cC, (u - 0.5f) * 2.0f);
+        g.setColour (c.withAlpha (0.28f)); g.fillRoundedRectangle (x - s * 0.015f, y - s * 0.015f, s * (bw + 0.03f), h + s * 0.03f, s * 0.045f);
+        g.setColour (c); g.fillRoundedRectangle (x, y, s * bw, h, s * 0.033f);
     }
-    g.setColour (juce::Colour (0xffffd9cc)); g.fillEllipse (s * 0.66f, s * 0.14f, s * 0.12f, s * 0.12f);
-    g.setGradientFill (juce::ColourGradient (juce::Colours::white, s * 0.2f, 0.0f, c0, s * 0.8f, 0.0f, false));
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white, s * 0.2f, 0.0f, cA, s * 0.8f, 0.0f, false));
     g.setFont (juce::Font (juce::FontOptions (s * 0.11f, juce::Font::bold)));
     g.drawText ("MUSIC", juce::Rectangle<float> (0.0f, s * 0.70f, s, s * 0.14f), juce::Justification::centred);
     g.setColour (juce::Colour (0xff8790ad)); g.setFont (juce::Font (juce::FontOptions (s * 0.06f)));
@@ -213,11 +276,11 @@ static int cmdScreenshot (const juce::File& dir, const juce::String& lang, const
     juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
     save (snap (*ed), dir.getChildFile ("generating.png"));
     ed->getStage().setBusy (false);
-    const char* names[] = { "guide", "models", "settings", "advanced", "prompts" };
+    const char* names[] = { "guide", "models", "settings", "advanced", "prompts", "help" };
     ui::savePrompts (proc.settings, { { "Rainy lo-fi", "Lo-fi hip hop beat, dusty vinyl, mellow Rhodes piano, soft drums, rainy night", "" },
                                   { "Epic trailer", "Epic orchestral trailer music, taiko drums, powerful brass, rising strings", "" },
                                   { "Warm ambient", "Cinematic ambient piano and strings, slow, emotional, wide reverb", "" } });
-    for (int i = 1; i <= 5; ++i)
+    for (int i = 1; i <= 6; ++i)
     {
         testForceInstalled() = (i != 2);   // the models panel is shown as on a first run
         ed->openOverlay (i);
@@ -257,11 +320,14 @@ static int cmdGenerate (const juce::String& id, const juce::File& models, const 
     Generator gen (st, p);
     gen.startThread();
     juce::String last;
+    const int cancelAfter = juce::SystemStats::getEnvironmentVariable ("MBD_CANCEL_AFTER_MS", "0").getIntValue();
+    const auto t0 = juce::Time::getMillisecondCounter(); bool cancelled = false;
     while (gen.isThreadRunning())
     {
         const auto line = gen.phase() + "  " + juce::String (juce::roundToInt (gen.progress() * 100.0f)) + " %";
         if (line != last) { std::printf ("%s\n", line.toRawUTF8()); std::fflush (stdout); last = line; }
-        juce::Thread::sleep (500);
+        if (cancelAfter > 0 && ! cancelled && juce::Time::getMillisecondCounter() - t0 > (juce::uint32) cancelAfter) { gen.cancel(); cancelled = true; }
+        juce::Thread::sleep (200);
     }
     const auto& r = gen.result();
     if (! r.ok) { std::printf ("FAILED: %s\n", r.error.toRawUTF8()); return 1; }
@@ -274,6 +340,24 @@ static int cmdGenerate (const juce::String& id, const juce::File& models, const 
     };
     write ("raw.wav", r.raw); write ("fitted.wav", r.fitted);
     std::printf ("OK backend=%s raw=%.2fs fitted=%.2fs detectedBpm=%.2f stretch=%.4f -> %s\n", r.backendUsed.toRawUTF8(), r.seconds, (double) r.fitted.getNumSamples() / r.sampleRate, r.detectedBpm, r.stretch, outDir.getFullPathName().toRawUTF8());
+    return 0;
+}
+
+
+// MusicTool fit <raw.wav> <bpm> <bars> <out.wav> : run the DAW-grid fitting on a real render and report what it did
+static int cmdFit (const juce::File& in, double bpm, int bars, const juce::File& out)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (in));
+    if (rd == nullptr) { std::printf ("cannot read input\n"); return 1; }
+    juce::AudioBuffer<float> raw ((int) rd->numChannels, (int) rd->lengthInSamples);
+    rd->read (&raw, 0, (int) rd->lengthInSamples, 0, true, true);
+    dsp::FitOptions o; o.targetBpm = bpm; o.bars = bars; o.loop = true; o.tempoLock = true;
+    auto fr = dsp::fitToGrid (raw, rd->sampleRate, o);
+    std::unique_ptr<juce::OutputStream> os = out.createOutputStream();
+    juce::WavAudioFormat w;
+    if (auto wr = w.createWriterFor (os, juce::AudioFormatWriterOptions {}.withSampleRate (rd->sampleRate).withNumChannels (fr.audio.getNumChannels()).withBitsPerSample (24))) wr->writeFromAudioSampleBuffer (fr.audio, 0, fr.audio.getNumSamples());
+    std::printf ("detected=%.2f stretch=%.4f raw=%.2fs fitted=%.2fs\n", fr.detectedBpm, fr.stretchRatio, (double) raw.getNumSamples() / rd->sampleRate, (double) fr.audio.getNumSamples() / rd->sampleRate);
     return 0;
 }
 
@@ -291,6 +375,7 @@ int main (int argc, char** argv)
     if (cmd == "screenshot" && argc > 2)
         return cmdScreenshot (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : "en",
                               argc > 4 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]) : juce::File());
+    if (cmd == "fit" && argc > 5) return cmdFit (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]).getDoubleValue(), juce::String (argv[4]).getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile (argv[5]));
     if (cmd == "install" && argc > 3) return cmdInstall (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (cmd == "generate" && argc > 5)
         return cmdGenerate (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5],

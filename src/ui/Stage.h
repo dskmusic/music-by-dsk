@@ -56,14 +56,24 @@ public:
         else paintIdle (g, area);
     }
 
-    void mouseDown (const juce::MouseEvent&) override {}
+    void mouseDown (const juce::MouseEvent&) override { dragging = false; }
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (busy || clip == nullptr || ! clip->file.existsAsFile() || e.getDistanceFromDragStart() < 6 || dragging) return;
         dragging = true;
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ clip->file.getFullPathName() }, false, this, [this] { dragging = false; });
     }
-    void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! dragging && ! busy && clip != nullptr && e.getDistanceFromDragStart() < 6 && ! e.mods.isPopupMenu())
+        {
+            const auto a = getLocalBounds().toFloat().reduced (14.0f);
+            const float frac = juce::jlimit (0.0f, 0.9999f, (e.position.x - a.getX()) / juce::jmax (1.0f, a.getWidth()));
+            const double off = proc.apvts.getRawParameterValue (ids::offset)->load() * clip->num * 4.0 / clip->den;
+            proc.seekBeat = off + (double) frac * clip->lengthBeats();   // plays from that point (host transport still wins while it runs)
+        }
+        dragging = false;
+    }
 
 private:
     void timerCallback() override
@@ -175,7 +185,7 @@ private:
             }
         }
         g.setColour (col::textDim); g.setFont (font (11.0f));
-        g.drawText (L ("Arrastra la onda a tu DAW (WAV)", "Drag the waveform into your DAW (WAV)"), a.toNearestInt().removeFromBottom (14), juce::Justification::centredRight);
+        g.drawText (L ("Clic: reproducir desde ahi  -  Arrastra la onda a tu DAW (WAV)", "Click: play from there  -  Drag the waveform into your DAW (WAV)"), a.toNearestInt().removeFromBottom (14), juce::Justification::centredRight);
     }
 
     MusicProcessor& proc;

@@ -194,7 +194,9 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     tmp.createDirectory();
     const auto out = tmp.getChildFile ("gen-" + juce::String (juce::Time::currentTimeMillis()) + ".wav");
     const double secs = requestedSeconds (*spec, params);
-    estTotal = juce::jmax (8.0, spec->cpuSlowdown * secs * (backend == "cpu" ? 1.0 : 0.5));
+    estTotal = 6.0 + (backend == "cpu" ? spec->cpuSlowdown : spec->gpuSlowdown) * secs;
+    const double expectedChunks = secs * 6.25;   // Magenta decodes one 160 ms chunk at a time and logs each one
+    int chunks = 0;
 
     juce::ChildProcess cp;
     const auto exe = workerExe (settings);
@@ -232,6 +234,12 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
                 else if (line.contains ("planner.total_ms"))      mark (0.38f, 0.44f, L ("Escribiendo las partes...", "Writing the parts..."));
                 else if (line.contains ("pre_dit.total_ms"))      mark (0.44f, 0.72f, L ("Componiendo el audio...", "Composing the audio..."));
                 else if (line.contains ("diffusion.total_ms"))    mark (0.72f, 0.97f, L ("Renderizando sonido estereo...", "Rendering stereo sound..."));
+                else if (spec->family == "magenta_realtime_2" && line.contains ("codec.decode_ms"))
+                {
+                    ++chunks;
+                    const float f = (float) juce::jlimit (0.0, 0.97, 0.04 + 0.93 * chunks / expectedChunks);
+                    mark (f, juce::jmin (0.985f, f + (float) (0.93 / expectedChunks)), L ("Componiendo y renderizando el audio...", "Composing and rendering the audio..."));
+                }
                 else if (line.contains ("vae.decode.total_ms"))   mark (0.97f, 0.995f, L ("Ultimos retoques...", "Final touches..."));
             }
         }

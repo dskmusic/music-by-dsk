@@ -1,5 +1,6 @@
 #include "Dsp.h"
 #include <cmath>
+#include <juce_dsp/juce_dsp.h>
 
 namespace gx::dsp
 {
@@ -21,24 +22,36 @@ double detectBpm (const juce::AudioBuffer<float>& audio, double sr, double lo, d
     const int n = audio.getNumSamples();
     if (n < (int) (sr * 3.0) || lo <= 0.0 || hi <= lo) return 0.0;
 
-    const int hop = juce::jmax (64, (int) (sr * 0.005));
-    const int frames = juce::jmin (n / hop, (int) (60.0 * sr / hop));
+    // spectral flux (log-magnitude increase up to ~8 kHz): far more sensitive than an RMS envelope to soft drums and plucks
+    constexpr int order = 10, N = 1 << order, hop = 256;
+    const int frames = juce::jmin ((n - N) / hop, (int) (60.0 * sr / hop));
+    if (frames < 64) return 0.0;
     const auto mono = monoOf (audio);
-
+    juce::dsp::FFT fft (order);
+    std::vector<float> win ((size_t) N), buf ((size_t) N * 2), prev ((size_t) N / 2, 0.0f);
+    for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * i / N);
+    const int kMax = juce::jmin (N / 2 - 1, (int) (8000.0 / (sr / N)));
     std::vector<float> on ((size_t) frames, 0.0f);
-    float prev = 0.0f;
     for (int f = 0; f < frames; ++f)
     {
-        double e = 0.0;
-        for (int i = 0; i < hop; ++i) { const float s = mono[(size_t) (f * hop + i)]; e += (double) s * s; }
-        const float v = std::log1p (50.0f * (float) std::sqrt (e / hop));
-        on[(size_t) f] = juce::jmax (0.0f, v - prev - 0.04f);   // small gate: ripple of a steady tone is not a beat
-        prev = v;
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        for (int i = 0; i < N; ++i) buf[(size_t) i] = mono[(size_t) (f * hop + i)] * win[(size_t) i];
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        float flux = 0.0f, level = 0.0f;
+        for (int k = 1; k <= kMax; ++k)
+        {
+            const float v = std::log1p (30.0f * buf[(size_t) k] / (float) N * 8.0f);
+            flux += juce::jmax (0.0f, v - prev[(size_t) k]);
+            prev[(size_t) k] = v;
+            level += v;
+        }
+        // relative to the frame's level and gated: the ripple of a steady tone is not a beat, a drum hit is
+        on[(size_t) f] = f == 0 ? 0.0f : juce::jmax (0.0f, flux / (level + 5.0f) - 0.04f);
     }
     double mean = 0.0; for (float v : on) mean += v; mean /= frames;
     for (auto& v : on) v = (float) (v - mean);
     double r0 = 0.0; for (float v : on) r0 += (double) v * v;
-    if (r0 < 1e-6 * frames) return 0.0;
+    if (r0 < 1e-9) return 0.0;
 
     auto acf = [&] (double lag)
     {
@@ -47,21 +60,37 @@ double detectBpm (const juce::AudioBuffer<float>& audio, double sr, double lo, d
         return r (l) * (1.0 - fr) + r (l + 1) * fr;
     };
 
+    const double hopSec = (double) hop / sr;
     const int mult[3] = { 1, 2, 4 };
-    double best = -1e9, sum = 0.0, bestBpm = 0.0; int cnt = 0;
+    std::vector<std::pair<double, double>> curve;   // (bpm, score)
     for (double bpm = lo; bpm <= hi; bpm += 0.25)
     {
-        const double lagBeat = 60.0 / bpm * sr / hop;
+        const double lagBeat = 60.0 / bpm / hopSec;
         double score = 0.0; int used = 0;
         for (int m : mult) if (lagBeat * m < frames * 0.5) { score += acf (lagBeat * m); ++used; }
-        if (used == 0) continue;
-        score /= used;
-        sum += score; ++cnt;
-        if (score > best) { best = score; bestBpm = bpm; }
+        if (used > 0) curve.push_back ({ bpm, score / used });
     }
-    if (cnt == 0 || best <= 0.0) return 0.0;
-    const double meanScore = sum / cnt;
-    if (confidence != nullptr) *confidence = meanScore > 1e-9 ? best / meanScore : 0.0;
+    if (curve.empty()) return 0.0;
+    double best = -1e9, sum = 0.0, bestBpm = 0.0;
+    for (auto& c : curve) { sum += c.second; if (c.second > best) { best = c.second; bestBpm = c.first; } }
+    if (best <= 0.0) return 0.0;
+    // Several peaks can be nearly as strong (3:2 / 4:3 relatives of the true tempo). The asked tempo is the geometric centre of
+    // the search window, so among the near-best peaks take the one closest to it: models drift a little, they do not jump.
+    const double centre = std::sqrt (lo * hi);
+    double pick = bestBpm, pickDist = std::abs (std::log (bestBpm / centre));
+    for (size_t i = 1; i + 1 < curve.size(); ++i)
+    {
+        const auto& c = curve[i];
+        if (c.second >= 0.9 * best && c.second >= curve[i - 1].second && c.second >= curve[i + 1].second)   // local maximum
+        {
+            const double d = std::abs (std::log (c.first / centre));
+            if (d < pickDist) { pickDist = d; pick = c.first; }
+        }
+    }
+    bestBpm = pick;
+    double meanAbs = 0.0; for (auto& c : curve) meanAbs += std::abs (c.second); meanAbs /= (double) curve.size();   // |score|: the plain mean can be <= 0
+    const double conf = meanAbs > 1e-9 ? best / meanAbs : 0.0;
+    if (confidence != nullptr) *confidence = conf;
     return bestBpm;
 }
 
@@ -167,7 +196,7 @@ double requestSeconds (const FitOptions& o)
 {
     double s = secondsForBars (o.bars, o.targetBpm, o.num, o.den);
     if (o.loop) s += o.crossfadeMs * 0.001 + 0.25;
-    if (o.tempoLock) s *= 1.08;
+    if (o.tempoLock) s *= 1.10;
     return s;
 }
 
@@ -178,7 +207,7 @@ FitResult fitToGrid (const juce::AudioBuffer<float>& raw, double sr, const FitOp
     if (o.tempoLock)
     {
         double conf = 0.0;
-        const double b = detectBpm (raw, sr, o.targetBpm * 0.88, o.targetBpm * 1.12, &conf);
+        const double b = detectBpm (raw, sr, o.targetBpm * 0.80, o.targetBpm * 1.25, &conf);
         if (b > 0.0 && conf > 1.8)
         {
             const double ratio = b / o.targetBpm;   // detected faster than the grid -> lengthen
@@ -189,6 +218,33 @@ FitResult fitToGrid (const juce::AudioBuffer<float>& raw, double sr, const FitOp
 
     const int dur = (int) std::llround (secondsForBars (o.bars, o.targetBpm, o.num, o.den) * sr);
     const int nch = juce::jmax (1, work.getNumChannels());
+    {   // stretching a slower-than-asked clip makes it shorter: fill the gap by repeating the last bar (crossfaded) instead of leaving silence
+        const int xfRep = (int) (0.03 * sr), barLen = (int) std::llround (barSeconds (o.targetBpm, o.num, o.den) * sr);
+        const int needLen = dur + (int) (o.crossfadeMs * 0.001 * sr) + 1;
+        if (work.getNumSamples() < needLen && work.getNumSamples() > 2 * barLen)
+        {
+            juce::AudioBuffer<float> ext (work.getNumChannels(), needLen);
+            ext.clear();
+            for (int c = 0; c < ext.getNumChannels(); ++c) ext.copyFrom (c, 0, work, c, 0, work.getNumSamples());
+            int pos = work.getNumSamples();
+            while (pos < needLen)
+            {
+                const int src = pos - barLen;                       // one bar earlier: same position in the bar
+                const int len = juce::jmin (barLen, needLen - pos);
+                for (int c = 0; c < ext.getNumChannels(); ++c)
+                {
+                    float* d = ext.getWritePointer (c);
+                    for (int i = 0; i < len; ++i)
+                    {
+                        const float w = i < xfRep ? (float) i / (float) xfRep : 1.0f;
+                        d[pos + i] = d[pos + i] * (1.0f - w) + d[src + i] * w;
+                    }
+                }
+                pos += len;
+            }
+            work = std::move (ext);
+        }
+    }
     r.audio.setSize (nch, dur);
     r.audio.clear();
     const int copyN = juce::jmin (dur, work.getNumSamples());

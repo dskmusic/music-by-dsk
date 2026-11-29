@@ -15,11 +15,12 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void parentHierarchyChanged() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     // used by MusicTool screenshots
     void setDemoState (const juce::String& prompt, std::shared_ptr<gx::Clip> clip);
     gx::ui::Stage& getStage() { return stage; }
-    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts
+    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts, 6 help
 
 private:
     struct LinkArea : public juce::Component, public juce::SettableTooltipClient
@@ -63,7 +64,7 @@ private:
     gx::GenParams gp;
 
     // header
-    juce::TextButton modelBtn, settingsBtn;
+    juce::TextButton modelBtn, helpBtn, settingsBtn;
     // prompt card
     juce::TextEditor prompt, lyrics;
     juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, fullBtn, loopBtn, layerBtn;
@@ -77,10 +78,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, loopAtt;
 
     std::unique_ptr<juce::Component> overlay;
-    std::unique_ptr<gx::Installer> installer;
-    std::unique_ptr<gx::Generator> generator;
-    std::vector<std::shared_ptr<gx::Clip>> takes;
-    int takeIdx = 0, tick = 0, barsLoop = 4, barsFull = 32;
+    int tick = 0, barsLoop = 4, barsFull = 32;
     double genStart = 0.0;
     juce::String pendingModel;
     bool lastFailed = false;
