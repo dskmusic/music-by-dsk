@@ -91,6 +91,7 @@ public:
         for (auto& sec : guideChips())
             for (auto* c : sec.second) addChip (c, false);
         for (auto* e : guideExamples()) addChip (e, true);
+        for (auto* e : sampleExamples()) addChip (e, true);
         view.setScrollBarsShown (true, false);
     }
     void resized() override { Overlay::resized(); view.setBounds (panel().reduced (20, 0).withTrimmedTop (54).withTrimmedBottom (14)); layoutContent(); }
@@ -143,12 +144,17 @@ private:
         }
         content.heads.push_back ({ L ("PROMPTS COMPLETOS (clic para usar)", "FULL EXAMPLES (click to use)"), y }); y += 26;
         flow (guideExamples().size(), true);
+        content.heads.push_back ({ L ("PROMPTS PARA EL MODO SAMPLE (loops y sonidos aislados)", "PROMPTS FOR SAMPLE MODE (loops and isolated sounds)"), y }); y += 26;
+        flow (sampleExamples().size(), true);
         content.heads.push_back ({ L ("CONSEJOS", "TIPS"), y + 6 }); y += 34;
         tips = { L ("Describe estilo, ambiente, instrumentos y produccion; escribe en ingles para mejores resultados.", "Describe style, mood, instruments and production; English works best."),
                  L ("No hace falta poner el BPM ni la tonalidad: se anaden solos desde los controles.", "No need to write the BPM or key: they are added from the controls."),
                  L ("Para una linea de bajo o una bateria sueltas, pidelo asi: \"drums only, no melody\" o \"bass only\".", "For a lone bass line or drums, ask like: \"drums only, no melody\" or \"bass only\"."),
                  L ("Usa el modo Loop con 2-8 compases para ideas rapidas; la pista completa tarda mas.", "Use Loop mode with 2-8 bars for fast ideas; full tracks take longer."),
-                 L ("Cambia la semilla (seed) para obtener otra version de la misma idea.", "Change the seed to get another take on the same idea.") };
+                 L ("Cambia la semilla (seed) para obtener otra version de la misma idea.", "Change the seed to get another take on the same idea."),
+                 L ("Modo SAMPLE: pide UN sonido o loop aislado e indica lo que NO quieres: \"drum loop, dry, no melody, no bass\".", "SAMPLE mode: ask for ONE isolated sound or loop and say what you do NOT want: \"drum loop, dry, no melody, no bass\"."),
+                 L ("SAMPLE funciona con cualquier modelo; Stable Audio 3 da los mejores samples (prompt preciso y tempo exacto).", "SAMPLE works with any model; Stable Audio 3 makes the best samples (precise prompt and exact tempo)."),
+                 L ("Para un sample corto usa 1-2 compases: el modelo genera un minimo seguro y la app recorta a tus compases.", "For a short sample use 1-2 bars: the model renders a safe minimum and the app trims it to your bars.") };
         for (auto& t : tips) { content.heads.push_back ({ juce::String ("- ") + t, y }); y += 22; }
         content.setSize (W, y + 20);
     }
@@ -193,7 +199,7 @@ public:
         changeBtn.setBounds (p.getRight() - 190, p.getY() + 62, 170, 28);
         stopBtn.setBounds (p.getRight() - 190, p.getBottom() - 46, 170, 28);
         int y = p.getY() + 150;
-        for (auto& b : btns) { b->setBounds (p.getRight() - 214, y + 15, 194, 34); y += 70; }
+        for (auto& b : btns) { b->setBounds (p.getRight() - 236, y + 15, 190, 34); y += 70; }
     }
 
     void paint (juce::Graphics& g) override
@@ -564,7 +570,7 @@ public:
         }
         else
         {
-            int x = rx, y = p.getY() + 126;
+            int x = rx, y = p.getY() + 146;
             for (auto& b : tagBtns)
             {
                 const int w = juce::GlyphArrangement::getStringWidthInt (font (11.5f, true), b->getButtonText()) + 24;
@@ -595,7 +601,7 @@ public:
             g.drawText (L ("PROMPT", "PROMPT"), rx, p.getY() + 130, 200, 16, juce::Justification::centredLeft);
             g.drawText (L ("LETRA", "LYRICS"), rx, p.getY() + 360, 200, 16, juce::Justification::centredLeft);
         }
-        else g.drawText (L ("ETIQUETAS DE SECCION (insertan en el cursor)", "SECTION TAGS (insert at the cursor)"), rx, p.getY() + 108, 420, 16, juce::Justification::centredLeft);
+        else g.drawText (L ("ETIQUETAS DE SECCION (insertan en el cursor)", "SECTION TAGS (insert at the cursor)"), rx, p.getY() + 124, 420, 16, juce::Justification::centredLeft);
         g.setColour (status.startsWith ("!") ? col::danger : col::textDim); g.setFont (font (12.0f));
         g.drawText (status.trimCharactersAtStart ("!"), rx, p.getBottom() - 100, p.getWidth() - 350, 20, juce::Justification::centredLeft);
     }
@@ -776,8 +782,8 @@ public:
               L ("Con ACE-Step y un clip generado, pulsa CAPA, elige la pista (bajo, batería, guitarra, teclado, sintetizador, cuerdas...) y describe lo que quieres, por ejemplo «warm sub bass, simple root notes». La capa se genera con la misma duración y el mismo tempo que el clip y aparece como otra versión (T1 = original, T2 = capa). Arrástrala al DAW en otra pista. Es una función experimental: unas pistas salen mejor que otras.",
                  "With ACE-Step and a generated clip, press LAYER, choose the track (bass, drums, guitar, keyboard, synth, strings...) and describe what you want, for example \"warm sub bass, simple root notes\". The layer is generated with the same length and tempo as the clip and appears as another take (T1 = original, T2 = layer). Drag it onto another DAW track. It is experimental: some tracks work better than others.") },
             { L ("SAMPLE: LOOPS Y SONIDOS AISLADOS", "SAMPLE: LOOPS AND ISOLATED SOUNDS"),
-              L ("SAMPLE genera loops y sonidos cortos y aislados (un loop de batería, un bajo 808, un arpegio, una textura...) pensados para usarlos como material de producción. Usa Stable Audio 3, que sigue el tempo con precisión; si no lo tienes instalado, al pulsar SAMPLE se abre el panel de modelos para descargarlo (Small: 1,6 GB). Pide siempre un sonido aislado: «drum loop, dry, no melody». Sorpréndeme propone ejemplos de samples en este modo.",
-                 "SAMPLE makes short, isolated loops and sounds (a drum loop, an 808 bass, an arpeggio, a texture...) meant as production material. It uses Stable Audio 3, which follows the tempo precisely; if it is not installed, pressing SAMPLE opens the models panel so you can download it (Small: 1.6 GB). Always ask for an isolated sound: \"drum loop, dry, no melody\". Surprise me suggests sample examples in this mode.") },
+              L ("SAMPLE genera loops y sonidos cortos y aislados (un loop de batería, un bajo 808, un arpegio, una textura...) para usarlos como material de producción. Funciona con el modelo que tengas seleccionado: Stable Audio 3 da los mejores samples (prompt preciso y tempo exacto), Magenta es muy rápido y ACE-Step da más calidad pero tarda más. Al activar SAMPLE con otro modelo y teniendo Stable Audio 3 instalado, la app te pregunta si quieres cambiar; nunca lo cambia sola. Elige 1-2 compases para algo corto: el modelo genera una duración mínima segura y la app recorta a tus compases. Pide siempre un sonido aislado e indica lo que no quieres: «drum loop, dry, no melody». Sorpréndeme y la Guía de prompts traen ejemplos de samples.",
+                 "SAMPLE makes short, isolated loops and sounds (a drum loop, an 808 bass, an arpeggio, a texture...) to use as production material. It works with whichever model is selected: Stable Audio 3 makes the best samples (precise prompt and exact tempo), Magenta is very fast and ACE-Step gives more quality but takes longer. If you turn SAMPLE on with another model while Stable Audio 3 is installed, the app asks whether to switch; it never switches by itself. Pick 1-2 bars for something short: the model renders a safe minimum length and the app trims it to your bars. Always ask for an isolated sound and say what you do not want: \"drum loop, dry, no melody\". Surprise me and the Prompt guide include sample examples.") },
             { L ("STEMS Y MIDI (BETA)", "STEMS AND MIDI (BETA)"),
               L ("STEMS separa el clip en 6 pistas (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB que se descarga desde el panel de modelos. Al separar, se crea también un archivo MIDI (beta) con tres pistas: el bajo (una nota a la vez), los acordes (tríadas mayores y menores, una decisión por pulso) y la batería (bombo, caja, charles), cuantizado a semicorcheas. Cada chip se arrastra al DAW. No es un transcriptor general: revisa las notas en tu DAW.",
                  "STEMS splits the clip into 6 tracks (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model that you download from the models panel. Separating also creates a MIDI file (beta) with three tracks: the bass (one note at a time), the chords (major and minor triads, one decision per beat) and the drums (kick, snare, hats), quantised to 16th notes. Each chip can be dragged into the DAW. It is not a general transcriber: check the notes in your DAW.") },

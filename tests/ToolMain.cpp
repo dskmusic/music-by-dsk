@@ -193,6 +193,16 @@ static void testCatalog()
         const auto a = Generator::buildArgs (*ace, p, juce::File ("/m"), "cpu", 8.0, 1, juce::File ("/o.wav"), juce::File ("/src.wav")).joinIntoString (" ");
         CHECK (a.contains ("--task-route lego") && a.contains ("track_name=bass") && a.contains ("--audio"));
     }
+    {   // short requests are lifted to each model's safe minimum (Stable Audio 3 made noise below ~5 s)
+        GenParams p; p.bars = 1; p.bpm = 160; p.loop = false; p.tempoLock = false;
+        CHECK (Generator::requestedSeconds (*findModel ("sa3-small"), p) >= 8.0);
+        CHECK (Generator::requestedSeconds (*findModel ("ace-turbo"), p) >= 10.0);
+        CHECK (Generator::requestedSeconds (*findModel ("magenta-small"), p) >= 4.0);
+        juce::AudioBuffer<float> noisy (2, 44100), clean (2, 44100); juce::Random rnd (1);
+        for (int i = 0; i < 44100; ++i) { const float n = rnd.nextFloat() > 0.5f ? 1.0f : -1.0f; noisy.setSample (0, i, n); noisy.setSample (1, i, n); const float v = 0.3f * std::sin (0.05f * (float) i); clean.setSample (0, i, v); clean.setSample (1, i, v); }
+        CHECK (Generator::looksBroken (noisy));
+        CHECK (! Generator::looksBroken (clean));
+    }
     CHECK (workerSpec().sha256.length() == 64);
     CHECK (findModel ("ace-turbo") != nullptr && findModel ("nope") == nullptr);
 }

@@ -41,7 +41,7 @@ struct GenParams
 struct GenResult
 {
     bool ok = false, cancelled = false;
-    juce::String error, backendUsed;
+    juce::String error, backendUsed, note;   // note: something the user should know (e.g. an automatic retry)
     juce::AudioBuffer<float> raw;     // as rendered by the worker
     juce::AudioBuffer<float> fitted;  // raw fitted to the DAW grid (exact bars)
     double detectedBpm = 0.0, stretch = 1.0;
@@ -64,9 +64,11 @@ public:
 
     static juce::StringArray buildArgs (const ModelSpec&, const GenParams&, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out, const juce::File& sourceWav = {});
     static double requestedSeconds (const ModelSpec&, const GenParams&);
+    static double minSeconds (const ModelSpec&);                 // shorter requests make some models output noise (Stable Audio 3 below ~5 s)
+    static bool looksBroken (const juce::AudioBuffer<float>&);   // saturated / noise-like output
 
 private:
-    bool runOnce (const juce::String& backend, int seed, GenResult&, bool& oom);
+    bool runOnce (const juce::String& backend, int seed, GenResult&, bool& oom, double durMul = 1.0);
     Settings& settings;
     GenParams params;
     GenResult res;

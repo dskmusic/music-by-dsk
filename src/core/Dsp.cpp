@@ -73,7 +73,7 @@ double detectBpm (const juce::AudioBuffer<float>& audio, double sr, double lo, d
     if (curve.empty()) return 0.0;
     double best = -1e9, sum = 0.0, bestBpm = 0.0;
     for (auto& c : curve) { sum += c.second; if (c.second > best) { best = c.second; bestBpm = c.first; } }
-    if (best <= 0.0) return 0.0;
+    if (best < 0.10) return 0.0;   // a real pulse repeats clearly; a pad / texture only has chance correlations (measured: pads < 0.07, drum and groove clips > 0.15)
     // Several peaks can be nearly as strong (3:2 / 4:3 relatives of the true tempo). The asked tempo is the geometric centre of
     // the search window, so among the near-best peaks take the one closest to it: models drift a little, they do not jump.
     const double centre = std::sqrt (lo * hi);

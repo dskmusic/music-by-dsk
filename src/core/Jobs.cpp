@@ -111,11 +111,31 @@ double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
     if (p.route == "lego" && p.source != nullptr) return (double) p.source->getNumSamples() / p.sourceRate;   // a layer is exactly as long as its clip
     dsp::FitOptions o; o.targetBpm = p.bpm; o.num = p.num; o.den = p.den; o.bars = p.bars; o.loop = p.loop; o.tempoLock = p.tempoLock; o.crossfadeMs = p.crossfadeMs;
     const double need = dsp::requestSeconds (o);
-    return juce::jlimit (m.family == "ace_step" ? 10.0 : 4.0, (double) m.maxSeconds, need);   // ACE-Step refuses very short clips; the extra is trimmed away
+    return juce::jlimit (minSeconds (m), (double) m.maxSeconds, need);   // the extra is trimmed away when fitting to the bars
 }
 
 // ACE-Step only follows the BPM exactly (and skips its slow "thinking" phase) when bpm, key AND time signature are all given.
 // "Auto" key therefore picks one from the seed: varied between seeds, reproducible for the same seed.
+double Generator::minSeconds (const ModelSpec& m)
+{
+    if (m.family == "ace_step") return 10.0;
+    if (m.family == "stable_audio") return 8.0;   // measured: 4.7 s = noise, 5.5 s and up = clean; 8 s leaves a margin
+    return 4.0;
+}
+
+bool Generator::looksBroken (const juce::AudioBuffer<float>& b)
+{
+    const int n = b.getNumSamples();
+    if (n < 4096) return false;
+    juce::int64 hot = 0, total = 0;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+    {
+        const float* d = b.getReadPointer (c);
+        for (int i = 0; i < n; ++i) { hot += std::abs (d[i]) >= 0.995f; ++total; }
+    }
+    return (double) hot / (double) total > 0.03;   // clean renders measured 0 %; the noisy ones 5-77 % of samples at full scale
+}
+
 static juce::String autoKey (int seed)
 {
     static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -203,7 +223,7 @@ float Generator::progress() const
     return (float) (floor_ + (ceil_ - floor_) * (1.0 - std::exp (-t / tau)));
 }
 
-bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bool& oom)
+bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bool& oom, double durMul)
 {
     oom = false;
     const auto* spec = findModel (params.modelId);
@@ -211,7 +231,7 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     const auto tmp = settings.dataDir().getChildFile ("tmp");
     tmp.createDirectory();
     const auto out = tmp.getChildFile ("gen-" + juce::String (juce::Time::currentTimeMillis()) + ".wav");
-    const double secs = requestedSeconds (*spec, params);
+    const double secs = params.route == "lego" ? requestedSeconds (*spec, params) : juce::jmin ((double) spec->maxSeconds, requestedSeconds (*spec, params) * durMul);
     juce::File srcWav;
     if (params.route == "lego" && params.source != nullptr)
     {
@@ -308,6 +328,13 @@ void Generator::run()
         bool oom = false;
         if (runOnce (order[i], seed, r, oom))
         {
+            if (looksBroken (r.raw) && ! threadShouldExit())
+            {
+                { std::lock_guard<std::mutex> l (m); phaseFixed = true; phaseText = L ("La salida salio saturada: reintentando con mas duracion...", "The output came out saturated: retrying with a longer duration..."); }
+                GenResult r2; bool oom2 = false;
+                if (runOnce (order[i], seed + 1, r2, oom2, 1.7) && ! looksBroken (r2.raw)) { r = std::move (r2); r.note = L ("Reintentado automaticamente con mas duracion (la primera salida era ruido).", "Retried automatically with a longer duration (the first output was noise)."); }
+                else r.note = L ("Aviso: la salida parece saturada o con ruido; prueba con mas compases u otra semilla.", "Warning: the output looks saturated or noisy; try more bars or another seed.");
+            }
             { std::lock_guard<std::mutex> l (m); phaseText = L ("Ajustando al tempo y los compases...", "Fitting to your tempo and bars..."); floor_ = ceil_ = 0.995f; }
             dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;
             o.loop = params.loop; o.tempoLock = params.tempoLock && params.route != "lego"; o.crossfadeMs = params.crossfadeMs;

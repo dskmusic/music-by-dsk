@@ -68,7 +68,20 @@ MusicEditor::MusicEditor (MusicProcessor& p)
         {
             layerMode = false;
             if (barsSlider.getValue() > 8) barsSlider.setValue (2, juce::dontSendNotification);
-            if (sampleModel() == nullptr) { toast (L ("SAMPLE necesita Stable Audio 3 (Small, 1,6 GB): descargalo en MODELO.", "SAMPLE needs Stable Audio 3 (Small, 1.6 GB): download it under MODEL.")); openOverlay (2); }
+            const auto* cur = findModel (settings.activeModel());
+            if (cur != nullptr && cur->family != "stable_audio")
+            {
+                if (const auto* sa = sampleModel())   // installed: let the user choose
+                {
+                    juce::Component::SafePointer<MusicEditor> sp (this);
+                    const juce::String id = sa->id, nm = juce::String::fromUTF8 (settings.english() ? sa->nameEn : sa->nameEs);
+                    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Music by DSK")
+                        .withMessage (L ("Para samples, Stable Audio 3 da los mejores resultados (control del prompt y tempo exacto).\n\n¿Cambiar el modelo activo a ", "For samples, Stable Audio 3 gives the best results (prompt control and exact tempo).\n\nSwitch the active model to ") + nm + "?")
+                        .withButton (L ("Cambiar", "Switch")).withButton (L ("Seguir con el actual", "Keep the current one")).withAssociatedComponent (this),
+                        [sp, id] (int r) { if (sp != nullptr && r == 1) { sp->settings.setActiveModel (id); sp->updateEnabled(); sp->repaint(); } });
+                }
+                else toast (L ("SAMPLE funciona con cualquier modelo; Stable Audio 3 (1,6 GB, en MODELO) da los mejores samples.", "SAMPLE works with any model; Stable Audio 3 (1.6 GB, under MODEL) makes the best samples."));
+            }
         }
         updateEnabled(); repaint();
     };
@@ -206,8 +219,8 @@ void MusicEditor::layout()
     syncToggle.setBounds (360, 416, 100, 28);
     bpmSlider.setBounds (112, 452, 344, 28);
     cardVoice = { 16, 522, 456, 104 };
-    vocalsToggle.setBounds (28, 546, 262, 24);
-    lyricsBtn.setBounds (300, 544, 156, 26);
+    vocalsToggle.setBounds (28, 548, 262, 24);
+    lyricsBtn.setBounds (300, 548, 156, 24);
     lyrics.setBounds (32, 574, 424, 44);
     generateBtn.setBounds (16, 636, 456, 66);
 
@@ -223,7 +236,7 @@ void MusicEditor::layout()
     for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 80 + (int) i * 84, cardStems.getY() + 15, 78, 30);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
-    toastLabel.setBounds (578, 100, 496, 48);
+    toastLabel.setBounds (578, 222, 496, 48);   // centre of the waveform screen (488..1164 x 76..416)
     if (overlay != nullptr) overlay->setBounds (root.getLocalBounds());
 }
 
@@ -300,7 +313,7 @@ void MusicEditor::updateEnabled()
     barsSlider.setEnabled (! layerMode);
     logBtn.setVisible (lastFailed);
     generateBtn.setEnabled (! generating);
-    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : ((sampleMode ? sampleModel() != nullptr : installed) ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : sampleMode ? L ("GENERAR SAMPLE", "GENERATE SAMPLE") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
+    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : sampleMode ? L ("GENERAR SAMPLE", "GENERATE SAMPLE") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
     for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
     stemsBtn.setEnabled (proc.getClip() != nullptr && ! (proc.stemJob != nullptr));
@@ -314,12 +327,11 @@ juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
 void MusicEditor::startGenerate()
 {
     proc.standalonePlaying = false; proc.rewindRequest = true;   // a running preview stops when a new generation starts
-    const auto* spec = sampleMode ? sampleModel() : findModel (settings.activeModel());
-    if (sampleMode && spec == nullptr) { toast (L ("SAMPLE necesita Stable Audio 3: descargalo en MODELO.", "SAMPLE needs Stable Audio 3: download it under MODEL.")); openOverlay (2); return; }
+    const auto* spec = findModel (settings.activeModel());
     if (spec == nullptr || ! isModelInstalled (settings, *spec) || ! isWorkerInstalled (settings)) { openOverlay (2); return; }
     saveUi();
     gp.modelId = spec->id;
-    if (sampleMode) gp.loop = true;   // samples are short loops
+    if (sampleMode) gp.loop = true;   // samples are short loops, made with whichever model is selected
     gp.prompt = prompt.getText();
     gp.vocals = vocalsToggle.getToggleState() && spec->vocals;
     gp.lyrics = lyrics.getText();
@@ -388,6 +400,7 @@ void MusicEditor::onTakeDone()
          + (r.detectedBpm > 0 ? L ("tempo detectado ", "detected tempo ") + juce::String (r.detectedBpm, 1) + " BPM, " + L ("ajustado x", "stretched x") + juce::String (r.stretch, 3)
                               : L ("sin pulso claro: sin ajuste de tempo (solo recorte a compases)", "no clear pulse: tempo not adjusted (trimmed to bars only)"));
     lastFailed = false;
+    if (r.note.isNotEmpty()) info += "  -  " + r.note;
     proc.genTakes.push_back (clip);
     proc.setClip (clip); stage.setClip (clip);
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setToggleState (i + 1 == proc.genTakes.size(), juce::dontSendNotification);
@@ -645,7 +658,7 @@ void MusicEditor::paintCards (juce::Graphics& g)
     if (spec != nullptr && ! spec->vocals)
     {
         g.setColour (col::accent); g.setFont (font (11.5f));
-        g.drawText (L ("No disponible con este modelo: elige ACE-Step 1.5 en MODELO", "Not available with this model: choose ACE-Step 1.5 under MODEL"), 120, 530, 340, 18, juce::Justification::centredRight);
+        g.drawText (L ("No disponible con este modelo: elige ACE-Step 1.5 en MODELO", "Not available with this model: choose ACE-Step 1.5 under MODEL"), 120, 525, 340, 16, juce::Justification::centredRight);
     }
     g.setColour (col::text); g.setFont (font (12.5f));
     juce::String line1;
