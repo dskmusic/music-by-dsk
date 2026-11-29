@@ -32,7 +32,7 @@ juce_add_plugin(Music
     PLUGIN_CODE Mbdk
     FORMATS VST3 AU Standalone   # AU only built on macOS
     IS_SYNTH TRUE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE    # an AU instrument (aumu) must accept MIDI for auval; Music by DSK ignores it
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE

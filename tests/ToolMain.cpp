@@ -244,7 +244,8 @@ static void testProcessor()
         CHECK (! p.standalonePlaying.load());
     }
     {   // the last generation is remembered even without a saved project: a brand-new instance loads it
-        juce::Thread::sleep (800);
+        for (int i = 0; i < 80 && ! settingsOverrideFile().getParentDirectory().getChildFile ("mbd-data/last-clip.json").existsAsFile(); ++i) juce::Thread::sleep (100);   // the clip is written by a background thread
+        juce::Thread::sleep (300);
         MusicProcessor fresh;
         CHECK (fresh.getClip() != nullptr && fresh.getClip()->bars == clip->bars && std::abs (fresh.getClip()->audio.getNumSamples() - clip->audio.getNumSamples()) < 2);
     }
