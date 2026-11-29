@@ -16,3 +16,7 @@
 - My prompts (save, load, edit, delete with confirmation), Restore defaults, space bar play/pause, click the waveform to play from there.
 - Tempo lock rebuilt on spectral flux with a wider window (models drift 6-17 % from the asked tempo); ACE-Step now gets BPM, key and time signature together and follows the BPM exactly.
 - Generations and downloads keep running if the plugin window is closed; Cancel really stops the engine.
+- SAMPLE mode (short isolated loops and sounds) and two new models: Stable Audio 3 Small (1.6 GB) and Medium (3.4 GB). Stable Audio 3 followed the requested tempo exactly in tests.
+- Stems now also create a MIDI file (bass, chords, drums; beta); My lyrics manager with a large editor and section tags; import/export for My prompts and My lyrics.
+- The last generation is remembered and reloaded when the plugin or the Standalone opens again.
+- Interface fixes: generation screen layout, status message over the waveform, highlighted Play, text boxes release the keyboard when you click elsewhere, generating stops a running preview.

@@ -27,9 +27,10 @@ Made for producers: it follows your DAW's tempo and time signature, works in bar
   - the destination folder (the plugin/standalone folder is suggested, but you can change it before the download starts),
   - downloads resume and are verified with SHA256.
 - **Every knob that matters:** steps, seed, variations (several takes in a row), creativity, top-p / top-k, repetition penalty, sampler, shift, negative prompt, language, compute backend, tempo lock and loop crossfade.
+- **Samples and loops:** a SAMPLE mode for short, isolated loops and sounds (drum loop, 808 bass, arpeggio, texture) with Stable Audio 3, which follows your tempo precisely.
 - **Layers over your clip (experimental):** with ACE-Step, pick a track (bass, drums, guitar, keyboard, synth, strings...) and it writes a new line of the same length and tempo to play along with your clip.
-- **Stems and MIDI (beta):** split a clip into 6 stems (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model, drag each into your DAW, and turn the bass and drums into a quantised .mid file.
-- **Prompt guide** with building blocks and full examples, a *Surprise me* button and **My prompts** (save, load, edit, delete).
+- **Stems and MIDI (beta):** split a clip into 6 stems (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model, drag each into your DAW, and get a quantised .mid with the bass, the chords and the drums (beta).
+- **Prompt guide** with building blocks and full examples, a *Surprise me* button and **My prompts** and **My lyrics** (save, load, edit, delete, import, export), with a large lyrics editor and section tags ([verse], [chorus]...).
 - **Results you can use:** drag the waveform (24-bit WAV) into your DAW; the generated clip is also stored inside your project. Click the waveform to play from that point, Space = play/pause. Playback is beat-locked to the host transport.
 - **A moving screen while you wait:** a light CPU-drawn animation, so the GPU stays free for the model.
 - English / Español interface.
@@ -48,6 +49,8 @@ Built-in help (English / Español), a maximisable window, and a *Restore default
 |---|---|---|---|---|
 | **Magenta RealTime 2 Small** | light, instrumental | 1.3 GB | 4 GB RAM, any GPU or CPU | CC-BY-4.0 (Google Magenta) |
 | **Magenta RealTime 2 Base** | balanced, instrumental | 3.7 GB | 8 GB RAM | CC-BY-4.0 |
+| **Stable Audio 3 Small** | light, instrumental, loops and samples | 1.6 GB | 4 GB RAM, any GPU or CPU | Stability AI Community License |
+| **Stable Audio 3 Medium** | instrumental, more detail | 3.4 GB | 8 GB RAM | Stability AI Community License |
 | **ACE-Step 1.5 Turbo** (q8) | high quality, optional vocals | 6.2 GB | 12 GB RAM; 8 GB VRAM for GPU, otherwise CPU | MIT |
 | **ACE-Step 1.5 Turbo** (bf16) | maximum quality | 10.1 GB | 16 GB RAM | MIT |
 
@@ -56,6 +59,7 @@ Measured on a GTX 1650 (4 GB) with an i5-9400F (your numbers will differ):
 | | GPU | CPU |
 |---|---|---|
 | Magenta RealTime 2 Small | **faster than real time** (16 s of music in 9.6 s) | about 2.8x the music length |
+| Stable Audio 3 Small | **about real time** (10.9 s of music in 11.9 s, exact tempo) | about 1.5x the music length |
 | ACE-Step 1.5 Turbo q8 | does not fit in 4 GB of VRAM, falls back to CPU | about 6.5x the music length (12 s of music in 78 s) |
 | Stem separation (6 stems) | 8 s clip in about 16 s | not measured |
 
@@ -99,5 +103,6 @@ build_local.bat Release             # Windows
 ## Credits and licence
 
 GPLv3, see [LICENSE](LICENSE) and [licenses/](licenses/). Built with [JUCE](https://juce.com) and the Orbitron font (OFL).
+Stable Audio 3 is *Powered by Stability AI* and used under the [Stability AI Community License](https://stability.ai/license) (free for individuals and organisations below 1 M$ annual revenue; registration is required above that).
 Engine: [audio.cpp](https://github.com/0xShug0/audio.cpp) by ShugoAI LLC (Apache-2.0). Models: [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT) and Google [Magenta RealTime 2](https://huggingface.co/google/magenta-realtime-2) (CC-BY-4.0, attribution required).
 The music you generate is yours, but check each model's licence before releasing it commercially.

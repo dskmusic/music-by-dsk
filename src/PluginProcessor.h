@@ -47,7 +47,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     // ---- message-thread API ----
-    void setClip (std::shared_ptr<gx::Clip>);
+    void setClip (std::shared_ptr<gx::Clip>, bool persist = true);   // persist: also remembered for the next time the plugin or app opens
     std::shared_ptr<gx::Clip> getClip() const { return uiClip; }
     void purgeRetired();
     juce::ValueTree ui();                       // free-form editor state (prompt, parameters...), saved with the project
@@ -78,6 +78,8 @@ public:
 private:
     struct PlayClip { juce::AudioBuffer<float> audio; double bpm = 120.0, lengthBeats = 16.0; bool loop = true; };
     void pushPlayClip();
+    void persistClip (const std::shared_ptr<gx::Clip>&);
+    void loadLastClip();
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
 
     std::shared_ptr<gx::Clip> uiClip;

@@ -17,11 +17,12 @@ public:
     void resized() override;
     void parentHierarchyChanged() override;
     bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;   // also receives every click inside the editor (global listener): leaves a text box when you click elsewhere
 
     // used by MusicTool screenshots
     void setDemoState (const juce::String& prompt, std::shared_ptr<gx::Clip> clip);
     gx::ui::Stage& getStage() { return stage; }
-    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts, 6 help
+    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts, 6 help, 7 my lyrics
 
 private:
     struct LinkArea : public juce::Component, public juce::SettableTooltipClient
@@ -69,6 +70,7 @@ private:
     void useModel (const juce::String& id);
     void updateEnabled();
     void setMode (bool loop);
+    const gx::ModelSpec* sampleModel() const;   // first installed model that makes samples/loops well (Stable Audio 3)
     double effectiveBpm() const;
     void effectiveSig (int& num, int& den) const;
     juce::File clipFileFor (const gx::GenParams&, int seed) const;
@@ -87,12 +89,12 @@ private:
     juce::TextButton modelBtn, helpBtn, settingsBtn;
     // prompt card
     juce::TextEditor prompt, lyrics;
-    juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, fullBtn, loopBtn, layerBtn;
+    juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, lyricsBtn, sampleBtn, fullBtn, loopBtn, layerBtn;
     // timing card
     juce::Slider barsSlider, bpmSlider, gainSlider, offsetSlider;
     juce::ComboBox sigBox, keyBox, trackBox;
     juce::ToggleButton syncToggle, loopToggle, vocalsToggle;
-    juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, midiBtn, stemsBtn;
+    juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, stemsBtn;
     std::array<juce::TextButton, 4> takeBtns;
     std::array<StemChip, 7> stemChips;   // 6 stems + the MIDI file
     juce::Rectangle<int> cardStems;
@@ -103,7 +105,7 @@ private:
     int tick = 0, barsLoop = 4, barsFull = 32;
     double genStart = 0.0;
     juce::String pendingModel;
-    bool lastFailed = false, layerMode = false;
+    bool lastFailed = false, layerMode = false, sampleMode = false;
     bool generating = false, dirty = false, loadingUi = false;
     LinkArea logoLink;
     bool logoHover = false;

@@ -44,7 +44,7 @@ public:
         repaint();
     }
 
-    void resized() override { cancel.setBounds (getWidth() / 2 - 60, getHeight() - 52, 120, 30); }
+    void resized() override { cancel.setBounds (getWidth() / 2 - 60, getHeight() - 46, 120, 30); }
 
     void paint (juce::Graphics& g) override
     {
@@ -111,7 +111,7 @@ private:
         const double t = nowSeconds() - busyStart;
         const float prog = progressFn ? juce::jlimit (0.0f, 1.0f, progressFn()) : 0.0f;
         const int N = 56;
-        const float gap = 4.0f, bw = (a.getWidth() - gap * (N - 1)) / N, mid = a.getCentreY() - 14.0f, maxH = a.getHeight() * 0.62f;
+        const float gap = 4.0f, bw = (a.getWidth() - gap * (N - 1)) / N, maxH = (a.getHeight() - 140.0f) * 0.9f, mid = a.getY() + (a.getHeight() - 130.0f) * 0.5f;
         for (int i = 0; i < N; ++i)
         {
             const float u = (float) i / (N - 1);
@@ -132,10 +132,10 @@ private:
 
         g.setColour (col::text);
         g.setFont (techFont (20.0f));
-        g.drawText (juce::String (juce::roundToInt (prog * 100.0f)) + " %", a.withTrimmedTop (a.getHeight() * 0.74f).withHeight (30.0f).toNearestInt(), juce::Justification::centred);
+        g.drawText (juce::String (juce::roundToInt (prog * 100.0f)) + " %", a.withTrimmedTop (a.getHeight() - 112.0f).withHeight (30.0f).toNearestInt(), juce::Justification::centred);
         g.setColour (col::textDim);
         g.setFont (font (13.0f));
-        g.drawText (phaseFn ? phaseFn() : juce::String(), a.withTrimmedTop (a.getHeight() * 0.74f + 30.0f).withHeight (22.0f).toNearestInt(), juce::Justification::centred);
+        g.drawText (phaseFn ? phaseFn() : juce::String(), a.withTrimmedTop (a.getHeight() - 80.0f).withHeight (22.0f).toNearestInt(), juce::Justification::centred);
     }
 
     void paintClip (juce::Graphics& g, juce::Rectangle<float> a)

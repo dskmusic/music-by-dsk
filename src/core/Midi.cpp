@@ -1,6 +1,7 @@
 #include "Midi.h"
 #include "Dsp.h"
 #include <cmath>
+#include <juce_dsp/juce_dsp.h>
 
 namespace gx::midi
 {
@@ -106,7 +107,59 @@ std::vector<Note> drumHits (const juce::AudioBuffer<float>& stem, double sr, dou
     return out;
 }
 
-bool writeFile (const juce::File& f, const std::vector<Note>& bass, const std::vector<Note>& drums, double bpm, int num, int den)
+// One beat at a time: chroma (pitch-class energy, 110 Hz - 1.8 kHz) matched against the 24 major/minor triads.
+std::vector<Note> chords (const juce::AudioBuffer<float>& mix, double sr, double bpm)
+{
+    std::vector<Note> out;
+    const auto x = mono (mix);
+    constexpr int order = 13, N = 1 << order;
+    const double beatSamples = 60.0 / bpm * sr;
+    if ((int) x.size() < N) return out;
+    juce::dsp::FFT fft (order);
+    std::vector<float> win ((size_t) N), buf ((size_t) N * 2);
+    for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * i / N);
+    struct Fr { int root = -1; bool minor = false; bool operator== (const Fr& o) const { return root == o.root && minor == o.minor; } };
+    std::vector<Fr> fr;
+    const int nBeats = (int) std::floor ((double) x.size() / beatSamples);
+    for (int k = 0; k < nBeats; ++k)
+    {
+        int start = (int) (k * beatSamples + beatSamples * 0.1);
+        start = juce::jlimit (0, (int) x.size() - N, start);
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        for (int i = 0; i < N; ++i) buf[(size_t) i] = x[(size_t) (start + i)] * win[(size_t) i];
+        fft.performFrequencyOnlyForwardTransform (buf.data());
+        double chroma[12] = {};
+        for (int bin = 1; bin < N / 2; ++bin)
+        {
+            const double f = bin * sr / N;
+            if (f < 110.0 || f > 1800.0) continue;
+            const int pc = ((int) std::lround (12.0 * std::log2 (f / 440.0)) + 9 + 1200) % 12;   // 0 = C
+            chroma[pc] += std::sqrt ((double) buf[(size_t) bin]);
+        }
+        double norm = 0.0; for (double c : chroma) norm += c * c;
+        norm = std::sqrt (norm);
+        Fr best; double bestScore = 0.0;
+        if (norm > 1e-3)
+            for (int root = 0; root < 12; ++root)
+                for (int minor = 0; minor < 2; ++minor)
+                {
+                    const double sc = (chroma[root] + chroma[(root + (minor ? 3 : 4)) % 12] + chroma[(root + 7) % 12]) / (norm * std::sqrt (3.0));
+                    if (sc > bestScore) { bestScore = sc; best = { root, minor == 1 }; }
+                }
+        fr.push_back (bestScore > 0.62 ? best : Fr {});
+    }
+    for (size_t i = 1; i + 1 < fr.size(); ++i) if (fr[i - 1] == fr[i + 1] && ! (fr[i] == fr[i - 1])) fr[i] = fr[i - 1];   // one-beat glitches
+    for (size_t i = 0; i < fr.size();)
+    {
+        size_t j = i; while (j < fr.size() && fr[j] == fr[i]) ++j;
+        if (fr[i].root >= 0)
+            for (int off : { 0, fr[i].minor ? 3 : 4, 7 }) { Note n; n.note = 48 + fr[i].root + off; n.startBeat = (double) i; n.lenBeat = (double) (j - i); n.vel = 80; out.push_back (n); }
+        i = j;
+    }
+    return out;
+}
+
+bool writeFile (const juce::File& f, const std::vector<Note>& bass, const std::vector<Note>& chordNotes, const std::vector<Note>& drums, double bpm, int num, int den)
 {
     constexpr int ppq = 480;
     juce::MidiFile mf; mf.setTicksPerQuarterNote (ppq);
@@ -129,9 +182,36 @@ bool writeFile (const juce::File& f, const std::vector<Note>& bass, const std::v
         mf.addTrack (t);
     };
     if (! bass.empty()) track (bass, 1, "Bass (beta)");
+    if (! chordNotes.empty()) track (chordNotes, 2, "Chords (beta)");
     if (! drums.empty()) track (drums, 10, "Drums (beta)");
     f.deleteFile();
     juce::FileOutputStream os (f);
     return os.openedOk() && mf.writeTo (os);
+}
+
+bool midiFromStems (const juce::File& dir, double bpm, int num, int den, const juce::File& out, juce::String* summary)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    auto load = [&] (const char* n, juce::AudioBuffer<float>& b, double& sr)
+    {
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (dir.getChildFile (juce::String (n) + ".wav")));
+        if (rd == nullptr) return false;
+        b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); sr = rd->sampleRate; return true;
+    };
+    juce::AudioBuffer<float> bb, dd, tmp, harm; double sb = 44100.0, sd = 44100.0, sh = 44100.0;
+    std::vector<Note> bass, drums, ch;
+    if (load ("bass", bb, sb)) bass = bassLine (bb, sb, bpm);
+    if (load ("drums", dd, sd)) drums = drumHits (dd, sd, bpm);
+    for (const char* n : { "other", "piano", "guitar" })
+        if (load (n, tmp, sh))
+        {
+            if (harm.getNumSamples() == 0) harm.makeCopyOf (tmp);
+            else for (int c = 0; c < juce::jmin (harm.getNumChannels(), tmp.getNumChannels()); ++c) harm.addFrom (c, 0, tmp, c, 0, juce::jmin (harm.getNumSamples(), tmp.getNumSamples()));
+        }
+    if (harm.getNumSamples() > 0) ch = chords (harm, sh, bpm);
+    if (summary != nullptr)
+        *summary = juce::String ((int) bass.size()) + " bass notes, " + juce::String ((int) ch.size() / 3) + " chords, " + juce::String ((int) drums.size()) + " drum hits";
+    if (bass.empty() && ch.empty() && drums.empty()) return false;
+    return writeFile (out, bass, ch, drums, bpm, num, den);
 }
 }

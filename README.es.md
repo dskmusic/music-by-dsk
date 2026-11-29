@@ -27,9 +27,10 @@ Pensado para productores: sigue el tempo y el compás de tu DAW, trabaja en comp
   - la carpeta de destino (se propone la del plugin o standalone, pero puedes cambiarla antes de empezar),
   - las descargas se reanudan y se verifican con SHA256.
 - **Todos los parámetros que importan:** pasos, semilla, variaciones (varias versiones seguidas), creatividad, top-p / top-k, penalización de repetición, sampler, shift, prompt negativo, idioma, computo, ajuste de tempo y crossfade del loop.
+- **Samples y loops:** un modo SAMPLE para loops y sonidos cortos y aislados (loop de batería, bajo 808, arpegio, textura) con Stable Audio 3, que sigue tu tempo con precisión.
 - **Capas sobre tu clip (experimental):** con ACE-Step eliges una pista (bajo, batería, guitarra, teclado, sintetizador, cuerdas...) y escribe una línea nueva, de la misma duración y tempo, para acompañar a tu clip.
-- **Stems y MIDI (beta):** separa un clip en 6 stems (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB, arrastra cada uno a tu DAW y convierte el bajo y la batería en un archivo .mid cuantizado.
-- **Guía de prompts** con bloques de construcción y ejemplos completos, un botón *Sorpréndeme* y **Mis prompts** (guardar, cargar, editar, borrar).
+- **Stems y MIDI (beta):** separa un clip en 6 stems (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB, arrastra cada uno a tu DAW y obtén un .mid cuantizado con el bajo, los acordes y la batería (beta).
+- **Guía de prompts** con bloques de construcción y ejemplos completos, un botón *Sorpréndeme* y **Mis prompts** y **Mis letras** (guardar, cargar, editar, borrar, importar, exportar), con un editor de letras grande y etiquetas de sección ([verse], [chorus]...).
 - **Resultados utilizables:** arrastra la onda (WAV de 24 bits) a tu DAW; el clip se guarda también dentro del proyecto. Haz clic en la onda para reproducir desde ese punto y usa Espacio como play/pausa. La reproducción va anclada al transporte del host.
 - **Una pantalla en movimiento mientras esperas:** animación ligera dibujada por CPU, para que la GPU quede libre para el modelo.
 - Interfaz en English / Español.
@@ -48,6 +49,8 @@ Ayuda integrada (English / Español), ventana maximizable y un botón *Restaurar
 |---|---|---|---|---|
 | **Magenta RealTime 2 Small** | ligero, instrumental | 1,3 GB | 4 GB de RAM, cualquier GPU o CPU | CC-BY-4.0 (Google Magenta) |
 | **Magenta RealTime 2 Base** | equilibrado, instrumental | 3,7 GB | 8 GB de RAM | CC-BY-4.0 |
+| **Stable Audio 3 Small** | ligero, instrumental, loops y samples | 1,6 GB | 4 GB de RAM, cualquier GPU o CPU | Stability AI Community License |
+| **Stable Audio 3 Medium** | instrumental, más detalle | 3,4 GB | 8 GB de RAM | Stability AI Community License |
 | **ACE-Step 1.5 Turbo** (q8) | alta calidad, voz opcional | 6,2 GB | 12 GB de RAM; 8 GB de VRAM para GPU, si no CPU | MIT |
 | **ACE-Step 1.5 Turbo** (bf16) | máxima calidad | 10,1 GB | 16 GB de RAM | MIT |
 
@@ -56,6 +59,7 @@ Medido en una GTX 1650 (4 GB) con un i5-9400F (tus números serán distintos):
 | | GPU | CPU |
 |---|---|---|
 | Magenta RealTime 2 Small | **más rápido que tiempo real** (16 s de música en 9,6 s) | unas 2,8 veces la duración |
+| Stable Audio 3 Small | **casi tiempo real** (10,9 s de música en 11,9 s, tempo exacto) | unas 1,5 veces la duración |
 | ACE-Step 1.5 Turbo q8 | no cabe en 4 GB de VRAM, pasa a CPU | unas 6,5 veces la duración (12 s de música en 78 s) |
 | Separación de stems (6) | clip de 8 s en unos 16 s | sin medir |
 
@@ -99,5 +103,6 @@ build_local.bat Release             # Windows
 ## Créditos y licencia
 
 GPLv3, ver [LICENSE](LICENSE) y [licenses/](licenses/). Hecho con [JUCE](https://juce.com) y la fuente Orbitron (OFL).
+Stable Audio 3 es *Powered by Stability AI* y se usa bajo la [Stability AI Community License](https://stability.ai/license) (gratis para particulares y organizaciones con menos de 1 M$ de ingresos anuales; por encima hay que registrarse).
 Motor: [audio.cpp](https://github.com/0xShug0/audio.cpp) de ShugoAI LLC (Apache-2.0). Modelos: [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT) y Google [Magenta RealTime 2](https://huggingface.co/google/magenta-realtime-2) (CC-BY-4.0, requiere atribución).
 La música que generes es tuya, pero revisa la licencia de cada modelo antes de publicarla comercialmente.

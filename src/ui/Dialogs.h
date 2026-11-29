@@ -41,6 +41,7 @@ inline const std::vector<std::pair<const char*, std::vector<const char*>>>& guid
         { "GENRE", { "ambient", "cinematic", "lo-fi hip hop", "synthwave", "deep house", "techno", "drum and bass", "jazz", "funk", "rock", "folk", "classical", "orchestral", "trap", "reggae", "pop", "chiptune", "trip hop" } },
         { "MOOD", { "calm", "dark", "epic", "uplifting", "melancholic", "dreamy", "tense", "playful", "nostalgic", "aggressive", "romantic", "mysterious" } },
         { "INSTRUMENTS", { "piano", "strings", "acoustic guitar", "electric guitar", "analog synth", "warm bass", "punchy drums", "brass", "flute", "choir pads", "Rhodes", "vibraphone", "arpeggios", "taiko drums" } },
+        { "SAMPLES / LOOPS", { "drum loop", "kick one-shot", "snare", "808 bass", "hi-hat pattern", "vinyl crackle", "riser fx", "arpeggio loop", "pad texture", "foley hit", "isolated, dry, no melody" } },
         { "PRODUCTION", { "warm", "dry", "wide stereo", "lo-fi", "punchy", "spacious reverb", "tape saturation", "clean", "vintage", "polished" } },
     };
     return v;
@@ -60,6 +61,21 @@ inline const std::vector<const char*>& guideExamples()
         "Tight punchy drum loop only, dry kit, no melody, no bass, solid groove",
         "Funky slap bass line, tight groove, dry, no drums, plays under a chord progression",
         "Ethereal pad drone, evolving texture, lush and slow, no drums, cinematic atmosphere",
+    };
+    return v;
+}
+
+inline const std::vector<const char*>& sampleExamples()
+{
+    static const std::vector<const char*> v = {
+        "Tight punchy drum loop, kick snare hi-hats, dry, no melody",
+        "Deep 808 bass loop, sub heavy, simple pattern, dry, no drums",
+        "Warm analog arpeggio loop, plucky synth, isolated, no drums",
+        "Lo-fi vinyl texture loop, crackle and soft dust, no melody",
+        "Lush ambient pad texture, slow evolving, no drums, no bass",
+        "Rhodes piano chord loop, mellow jazzy progression, isolated",
+        "Funky guitar rhythm loop, clean and dry, isolated",
+        "Cinematic riser, rising tension, noise sweep, 4 bars",
     };
     return v;
 }
@@ -149,7 +165,7 @@ class ModelDialog : public Overlay, private juce::Timer
 public:
     ModelDialog (Settings& s, std::function<Installer::State()> getState, std::function<bool()> busy,
                  std::function<void (const juce::String&)> startInstall, std::function<void()> cancelInstall, std::function<void (const juce::String&)> use)
-        : Overlay (980, 660, L ("MODELOS DE IA", "AI MODELS")), settings (s), getState (std::move (getState)), isBusy (std::move (busy)),
+        : Overlay (980, 700, L ("MODELOS DE IA", "AI MODELS")), settings (s), getState (std::move (getState)), isBusy (std::move (busy)),
           install (std::move (startInstall)), cancel (std::move (cancelInstall)), useModel (std::move (use))
     {
         changeBtn.setButtonText (L ("Cambiar carpeta...", "Change folder..."));
@@ -176,8 +192,8 @@ public:
         const auto p = panel();
         changeBtn.setBounds (p.getRight() - 190, p.getY() + 62, 170, 28);
         stopBtn.setBounds (p.getRight() - 190, p.getBottom() - 46, 170, 28);
-        int y = p.getY() + 160;
-        for (auto& b : btns) { b->setBounds (p.getRight() - 214, y + 24, 194, 34); y += 88; }
+        int y = p.getY() + 150;
+        for (auto& b : btns) { b->setBounds (p.getRight() - 214, y + 15, 194, 34); y += 70; }
     }
 
     void paint (juce::Graphics& g) override
@@ -196,30 +212,30 @@ public:
                     p.getX() + 20, p.getY() + 74, p.getWidth() - 230, 20, juce::Justification::centredLeft);
         if (reason.isNotEmpty()) { g.setColour (col::accent); g.drawText (reason, p.getX() + 20, p.getY() + 94, p.getWidth() - 40, 18, juce::Justification::centredLeft); }
         g.setColour (col::textDim);
-        g.drawText (L ("Puedes cambiar la carpeta antes de descargar. Los modelos solo se descargan una vez y se comparten entre el plugin y el standalone.",
-                       "You can change the folder before downloading. Models download once and are shared between the plugin and the standalone."),
+        g.drawText (L ("Puedes cambiar la carpeta antes de descargar. Se descargan una vez y los comparten el plugin y el standalone. Velocidad: segundos de calculo por segundo de musica (menos = mas rapido).",
+                       "You can change the folder before downloading. Downloaded once, shared by plugin and standalone. Speed: seconds of compute per second of music (lower = faster)."),
                     p.getX() + 20, p.getY() + 116, p.getWidth() - 40, 18, juce::Justification::centredLeft);
 
         const bool bigRam = juce::SystemStats::getMemorySizeInMegabytes() >= 14000;
-        int y = p.getY() + 160;
+        int y = p.getY() + 150;
         for (auto& m : catalog())
         {
-            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 80.0f);
+            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 64.0f);
             drawPanel (g, r, 7.0f, true);
             const bool active = settings.activeModel() == m.id, inst = isModelInstalled (settings, m);
             g.setColour (m.tier == "light" ? col::accent3 : m.tier == "tool" ? col::accent2 : col::accent);
-            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 12, 4.0f, 56.0f, 2.0f);
+            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 8, 4.0f, 48.0f, 2.0f);
             g.setColour (col::text); g.setFont (font (14.5f, true));
-            g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 8, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
+            g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 4, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
             const bool rec = (m.id == "magenta-small" && ! bigRam) || (m.id == "ace-turbo" && bigRam);
-            if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 8, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
+            if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 4, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
             g.setColour (col::textDim); g.setFont (font (11.5f));
-            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 28, (int) r.getWidth() - 260, 32, juce::Justification::topLeft, 2);
+            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 24, (int) r.getWidth() - 260, 18, juce::Justification::topLeft, 1, 0.8f);
             g.setColour (col::text.withAlpha (0.75f)); g.setFont (font (11.0f));
-            g.drawText (L ("Disco ", "Disk ") + juce::String (m.diskGB, 1) + " GB  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  GPU " + juce::String (m.vramGB, 0) + " GB VRAM (" + L ("o solo CPU, mas lento", "or CPU only, slower") + ")  |  ~"
-                         + juce::String (m.cpuSlowdown, 1) + "x CPU / " + juce::String (m.gpuSlowdown, 1) + "x GPU " + L ("(tiempo por segundo de musica)", "(time per second of music)") + "  |  " + (m.vocals ? L ("voz opcional", "optional vocals") : L ("solo instrumental", "instrumental only")) + "  |  " + m.licence,
-                         (int) r.getX() + 26, (int) r.getY() + 60, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
-            (void) inst; y += 88;
+            g.drawText (L ("Disco ", "Disk ") + (m.diskGB < 0.1 ? juce::String (juce::roundToInt (m.diskGB * 1024.0)) + " MB" : juce::String (m.diskGB, 1) + " GB") + "  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  VRAM " + juce::String (m.vramGB, 0) + " GB  |  "
+                         + juce::String (m.cpuSlowdown, 1) + "x CPU / " + juce::String (m.gpuSlowdown, 1) + "x GPU  |  " + (m.vocals ? L ("voz opcional", "vocals") : L ("instrumental", "instrumental")) + "  |  " + juce::String (m.licence).upToFirstOccurrenceOf (" (", false, false),
+                         (int) r.getX() + 26, (int) r.getY() + 44, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
+            (void) inst; y += 70;
         }
         const auto st = getState();
         if (isBusy() || st.failed)
@@ -432,6 +448,7 @@ public:
             juce::String ("Music by DSK ") + MUSIC_VERSION + " - GPLv3 - DSK Music (dskmusic.com)\n"
             "Engine: audio.cpp by ShugoAI LLC (Apache-2.0) - https://github.com/0xShug0/audio.cpp\n"
             "ACE-Step 1.5 (MIT) - ACE Studio / StepFun - https://github.com/ace-step/ACE-Step-1.5\n"
+            "Stable Audio 3 - Powered by Stability AI (Stability AI Community License: free below 1 M$ annual revenue) - https://stability.ai\n"
             "Magenta RealTime 2 (CC-BY-4.0) - Google Magenta. Weights converted to GGUF by the audio.cpp project; attribution required.\n"
             "JUCE 8 (GPLv3) - Orbitron font (SIL OFL 1.1)\n\n"
             + L ("La musica generada es tuya. Revisa la licencia de cada modelo si vas a publicarla comercialmente:\n"
@@ -448,21 +465,21 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
-// ------------------------------------------------------------------ my prompts (save / load / edit / delete)
+// ------------------------------------------------------------------ my prompts / my lyrics (save, load, edit, delete, import, export)
 struct PromptItem { juce::String name, prompt, lyrics; };
 
-inline juce::File promptsFile (const Settings& st) { return st.dataDir().getChildFile ("my-prompts.json"); }
+inline juce::File promptsFile (const Settings& st, int kind = 0) { return st.dataDir().getChildFile (kind == 0 ? "my-prompts.json" : "my-lyrics.json"); }
 
-inline std::vector<PromptItem> loadPrompts (const Settings& st)
+inline std::vector<PromptItem> parsePromptItems (const juce::var& v)
 {
     std::vector<PromptItem> out;
-    const auto v = juce::JSON::parse (promptsFile (st));
-    if (auto* a = v.getArray())
+    const juce::var arr = v.hasProperty ("items") ? v["items"] : v;   // a bare array, or {"items": [...]}
+    if (auto* a = arr.getArray())
         for (auto& e : *a) out.push_back ({ e["name"].toString(), e["prompt"].toString(), e["lyrics"].toString() });
     return out;
 }
 
-inline bool savePrompts (const Settings& st, const std::vector<PromptItem>& items)
+inline juce::var promptItemsToVar (const std::vector<PromptItem>& items)
 {
     juce::Array<juce::var> arr;
     for (auto& i : items)
@@ -471,34 +488,65 @@ inline bool savePrompts (const Settings& st, const std::vector<PromptItem>& item
         o->setProperty ("name", i.name); o->setProperty ("prompt", i.prompt); o->setProperty ("lyrics", i.lyrics);
         arr.add (juce::var (o));
     }
-    promptsFile (st).getParentDirectory().createDirectory();
-    return promptsFile (st).replaceWithText (juce::JSON::toString (juce::var (arr)));
+    return juce::var (arr);
 }
 
+inline std::vector<PromptItem> loadPrompts (const Settings& st, int kind = 0) { return parsePromptItems (juce::JSON::parse (promptsFile (st, kind))); }
+
+inline bool savePrompts (const Settings& st, const std::vector<PromptItem>& items, int kind = 0)
+{
+    promptsFile (st, kind).getParentDirectory().createDirectory();
+    return promptsFile (st, kind).replaceWithText (juce::JSON::toString (promptItemsToVar (items)));
+}
+
+// kind 0 = prompts (name + prompt + optional lyrics), kind 1 = lyrics (name + big editor + section tags)
 class PromptsDialog : public Overlay, private juce::ListBoxModel
 {
 public:
-    PromptsDialog (Settings& s, const PromptItem& current, std::function<void (const PromptItem&)> apply)
-        : Overlay (940, 600, L ("MIS PROMPTS", "MY PROMPTS")), settings (s), applyFn (std::move (apply)), items (loadPrompts (s))
+    PromptsDialog (Settings& s, int k, const PromptItem& current, std::function<void (const PromptItem&)> apply)
+        : Overlay (980, 640, k == 0 ? L ("MIS PROMPTS", "MY PROMPTS") : L ("MIS LETRAS", "MY LYRICS")), settings (s), kind (k), applyFn (std::move (apply)), items (loadPrompts (s, k))
     {
         list.setModel (this); list.setRowHeight (30);
         addAndMakeVisible (list);
-        for (auto* e : { &nameEd, &promptEd, &lyricsEd }) addAndMakeVisible (*e);
+        for (auto* e : { &nameEd, &lyricsEd }) addAndMakeVisible (*e);
+        if (kind == 0) addAndMakeVisible (promptEd);
         promptEd.setMultiLine (true, true); promptEd.setReturnKeyStartsNewLine (true);
         lyricsEd.setMultiLine (true, true); lyricsEd.setReturnKeyStartsNewLine (true);
-        nameEd.setTextToShowWhenEmpty (L ("Nombre del prompt", "Prompt name"), col::textDim);
+        lyricsEd.setFont (font (kind == 1 ? 14.0f : 13.0f));
+        nameEd.setTextToShowWhenEmpty (kind == 0 ? L ("Nombre del prompt", "Prompt name") : L ("Nombre de la letra", "Lyrics name"), col::textDim);
         lyricsEd.setTextToShowWhenEmpty (L ("Letra (opcional)", "Lyrics (optional)"), col::textDim);
         promptEd.setText (current.prompt, false); lyricsEd.setText (current.lyrics, false);
         loadBtn.setButtonText (L ("Usar en el editor", "Use in the editor"));
         saveNewBtn.setButtonText (L ("Guardar como nuevo", "Save as new"));
         updateBtn.setButtonText (L ("Guardar cambios", "Save changes"));
         deleteBtn.setButtonText (L ("Borrar...", "Delete..."));
+        importBtn.setButtonText (L ("Importar...", "Import..."));
+        exportBtn.setButtonText (L ("Exportar...", "Export..."));
         deleteBtn.setColour (juce::TextButton::buttonColourId, col::danger.darker (0.5f));
-        for (auto* b : { &loadBtn, &saveNewBtn, &updateBtn, &deleteBtn }) addAndMakeVisible (*b);
+        for (auto* b : { &loadBtn, &saveNewBtn, &updateBtn, &deleteBtn, &importBtn, &exportBtn }) addAndMakeVisible (*b);
         loadBtn.onClick = [this] { if (applyFn) applyFn (fields()); if (onClose) onClose(); };
         saveNewBtn.onClick = [this] { saveAsNew(); };
         updateBtn.onClick = [this] { updateSelected(); };
         deleteBtn.onClick = [this] { deleteSelected(); };
+        importBtn.onClick = [this] { importItems(); };
+        exportBtn.onClick = [this] { exportItems(); };
+        if (kind == 1)
+        {
+            const char* tags[] = { "[intro]", "[verse]", "[pre-chorus]", "[chorus]", "[bridge]", "[hook]", "[instrumental]", "[outro]" };
+            for (auto* t : tags)
+            {
+                auto b = std::make_unique<juce::TextButton> (t);
+                b->getProperties().set ("small", true);
+                b->setColour (juce::TextButton::buttonColourId, col::panelHi);
+                const juce::String tag = t;
+                b->onClick = [this, tag] { insertTag (tag); };
+                addAndMakeVisible (*b); tagBtns.push_back (std::move (b));
+            }
+            structBtn.setButtonText (L ("Estructura tipica", "Typical structure"));
+            structBtn.getProperties().set ("small", true);
+            structBtn.onClick = [this] { insertTag ("[intro]" + juce::String ("\n\n[verse]\n\n[pre-chorus]\n\n[chorus]\n\n[verse]\n\n[chorus]\n\n[bridge]\n\n[chorus]\n\n[outro]\n"), true); };
+            addAndMakeVisible (structBtn);
+        }
         refreshButtons();
     }
 
@@ -509,11 +557,29 @@ public:
         list.setBounds (p.getX() + 20, p.getY() + 64, 290, p.getHeight() - 150);
         const int rx = p.getX() + 330, rw = p.getWidth() - 350;
         nameEd.setBounds (rx, p.getY() + 88, rw, 28);
-        promptEd.setBounds (rx, p.getY() + 148, rw, 190);
-        lyricsEd.setBounds (rx, p.getY() + 368, rw, 90);
+        if (kind == 0)
+        {
+            promptEd.setBounds (rx, p.getY() + 148, rw, 200);
+            lyricsEd.setBounds (rx, p.getY() + 378, rw, 100);
+        }
+        else
+        {
+            int x = rx, y = p.getY() + 126;
+            for (auto& b : tagBtns)
+            {
+                const int w = juce::GlyphArrangement::getStringWidthInt (font (11.5f, true), b->getButtonText()) + 24;
+                if (x + w > rx + rw) { x = rx; y += 32; }
+                b->setBounds (x, y, w, 28); x += w + 6;
+            }
+            const int sw = juce::GlyphArrangement::getStringWidthInt (font (11.5f, true), structBtn.getButtonText()) + 24;
+            if (x + sw > rx + rw) { x = rx; y += 32; }
+            structBtn.setBounds (x, y, sw, 28);
+            lyricsEd.setBounds (rx, y + 38, rw, p.getBottom() - 110 - (y + 38));
+        }
         const int by = p.getBottom() - 70;
         loadBtn.setBounds (rx, by, 150, 32); updateBtn.setBounds (rx + 158, by, 140, 32); saveNewBtn.setBounds (rx + 306, by, 150, 32);
         deleteBtn.setBounds (p.getRight() - 140, by, 120, 32);
+        importBtn.setBounds (p.getX() + 20, by, 140, 32); exportBtn.setBounds (p.getX() + 170, by, 140, 32);
     }
 
     void paint (juce::Graphics& g) override
@@ -524,24 +590,33 @@ public:
         g.setColour (col::accent); g.setFont (techFont (12.0f));
         g.drawText (L ("GUARDADOS", "SAVED") + " (" + juce::String ((int) items.size()) + ")", p.getX() + 20, p.getY() + 46, 290, 18, juce::Justification::centredLeft);
         g.drawText (L ("NOMBRE", "NAME"), rx, p.getY() + 70, 200, 16, juce::Justification::centredLeft);
-        g.drawText (L ("PROMPT", "PROMPT"), rx, p.getY() + 130, 200, 16, juce::Justification::centredLeft);
-        g.drawText (L ("LETRA", "LYRICS"), rx, p.getY() + 350, 200, 16, juce::Justification::centredLeft);
+        if (kind == 0)
+        {
+            g.drawText (L ("PROMPT", "PROMPT"), rx, p.getY() + 130, 200, 16, juce::Justification::centredLeft);
+            g.drawText (L ("LETRA", "LYRICS"), rx, p.getY() + 360, 200, 16, juce::Justification::centredLeft);
+        }
+        else g.drawText (L ("ETIQUETAS DE SECCION (insertan en el cursor)", "SECTION TAGS (insert at the cursor)"), rx, p.getY() + 108, 420, 16, juce::Justification::centredLeft);
         g.setColour (status.startsWith ("!") ? col::danger : col::textDim); g.setFont (font (12.0f));
-        g.drawText (status.trimCharactersAtStart ("!"), rx, p.getY() + 470, p.getWidth() - 350, 20, juce::Justification::centredLeft);
-        g.setColour (col::textDim); g.setFont (font (11.5f));
-        g.drawFittedText (L ("Los prompts se guardan en tu equipo. Lo que borra o sobrescribe pide confirmacion.",
-                             "Prompts are stored on your computer. Anything that deletes or overwrites asks for confirmation."),
-                          rx, p.getY() + 494, p.getWidth() - 350, 32, juce::Justification::topLeft, 2);
+        g.drawText (status.trimCharactersAtStart ("!"), rx, p.getBottom() - 100, p.getWidth() - 350, 20, juce::Justification::centredLeft);
     }
 
 private:
-    PromptItem fields() const { return { nameEd.getText().trim(), promptEd.getText(), lyricsEd.getText() }; }
+    PromptItem fields() const { return { nameEd.getText().trim(), kind == 0 ? promptEd.getText() : juce::String(), lyricsEd.getText() }; }
+    bool hasContent (const PromptItem& i) const { return kind == 0 ? i.prompt.trim().isNotEmpty() : i.lyrics.trim().isNotEmpty(); }
     int indexOfName (const juce::String& n) const { for (size_t i = 0; i < items.size(); ++i) if (items[i].name.equalsIgnoreCase (n)) return (int) i; return -1; }
-    void refreshButtons() { const bool sel = list.getSelectedRow() >= 0; updateBtn.setEnabled (sel); deleteBtn.setEnabled (sel); }
+    void refreshButtons() { const bool sel = list.getSelectedRow() >= 0; updateBtn.setEnabled (sel); deleteBtn.setEnabled (sel); exportBtn.setEnabled (! items.empty()); }
     void persist()
     {
-        if (! savePrompts (settings, items)) status = "!" + L ("No se pudo guardar el archivo de prompts.", "Could not write the prompts file.");
+        if (! savePrompts (settings, items, kind)) status = "!" + L ("No se pudo guardar el archivo.", "Could not write the file.");
         list.updateContent(); list.repaint(); refreshButtons(); repaint();
+    }
+    void insertTag (const juce::String& tag, bool wholeStructure = false)
+    {
+        auto t = lyricsEd.getText();
+        juce::String ins = wholeStructure ? tag : tag + "\n";
+        if (! wholeStructure && t.isNotEmpty() && ! t.endsWith ("\n")) ins = "\n" + ins;
+        lyricsEd.grabKeyboardFocus();
+        lyricsEd.insertTextAtCaret (ins);
     }
 
     void confirm (const juce::String& msg, std::function<void()> yes)
@@ -556,7 +631,7 @@ private:
     {
         auto f = fields();
         if (f.name.isEmpty()) { status = "!" + L ("Escribe un nombre para guardarlo.", "Type a name to save it."); repaint(); return; }
-        if (f.prompt.trim().isEmpty()) { status = "!" + L ("El prompt esta vacio.", "The prompt is empty."); repaint(); return; }
+        if (! hasContent (f)) { status = "!" + (kind == 0 ? L ("El prompt esta vacio.", "The prompt is empty.") : L ("La letra esta vacia.", "The lyrics are empty.")); repaint(); return; }
         const int ex = indexOfName (f.name);
         auto doSave = [this, f, ex]
         {
@@ -564,7 +639,7 @@ private:
             status = L ("Guardado: ", "Saved: ") + f.name; persist();
             list.selectRow (ex >= 0 ? ex : (int) items.size() - 1);
         };
-        if (ex >= 0) confirm (L ("Ya existe un prompt llamado \"", "A prompt named \"") + f.name + L ("\". ¿Sobrescribirlo?", "\" already exists. Overwrite it?"), doSave);
+        if (ex >= 0) confirm (L ("Ya existe uno llamado \"", "One named \"") + f.name + L ("\". ¿Sobrescribirlo?", "\" already exists. Overwrite it?"), doSave);
         else doSave();
     }
 
@@ -575,7 +650,7 @@ private:
         auto f = fields();
         if (f.name.isEmpty()) { status = "!" + L ("El nombre no puede estar vacio.", "The name cannot be empty."); repaint(); return; }
         const int other = indexOfName (f.name);
-        if (other >= 0 && other != r) { status = "!" + L ("Ya hay otro prompt con ese nombre.", "Another prompt already has that name."); repaint(); return; }
+        if (other >= 0 && other != r) { status = "!" + L ("Ya hay otro con ese nombre.", "Another one already has that name."); repaint(); return; }
         confirm (L ("¿Guardar los cambios en \"", "Save the changes to \"") + items[(size_t) r].name + "\"?",
                  [this, r, f] { if (r < (int) items.size()) { items[(size_t) r] = f; status = L ("Cambios guardados.", "Changes saved."); persist(); } });
     }
@@ -585,11 +660,55 @@ private:
         const int r = list.getSelectedRow();
         if (r < 0 || r >= (int) items.size()) return;
         const auto name = items[(size_t) r].name;
-        confirm (L ("¿Borrar el prompt \"", "Delete the prompt \"") + name + L ("\"? No se puede deshacer.", "\"? This cannot be undone."),
+        confirm (L ("¿Borrar \"", "Delete \"") + name + L ("\"? No se puede deshacer.", "\"? This cannot be undone."),
                  [this, r, name]
                  {
                      if (r < (int) items.size() && items[(size_t) r].name == name) { items.erase (items.begin() + r); list.deselectAllRows(); status = L ("Borrado: ", "Deleted: ") + name; persist(); }
                  });
+    }
+
+    void exportItems()
+    {
+        chooser = std::make_unique<juce::FileChooser> (L ("Exportar a un archivo .json", "Export to a .json file"),
+                                                       settings.outputDir().getChildFile (kind == 0 ? "my-prompts.json" : "my-lyrics.json"), "*.json");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f == juce::File()) return;
+            const bool ok = f.replaceWithText (juce::JSON::toString (promptItemsToVar (items)));
+            status = ok ? L ("Exportados ", "Exported ") + juce::String ((int) items.size()) + " -> " + f.getFileName() : "!" + L ("No se pudo escribir el archivo.", "Could not write the file.");
+            repaint();
+        });
+    }
+
+    void importItems()
+    {
+        chooser = std::make_unique<juce::FileChooser> (L ("Importar desde un archivo .json", "Import from a .json file"), settings.outputDir(), "*.json");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f == juce::File()) return;
+            const auto in = parsePromptItems (juce::JSON::parse (f));
+            int added = 0, skipped = 0;
+            for (auto it : in)
+            {
+                if (it.name.isEmpty() || ! hasContent (it)) { ++skipped; continue; }
+                const int ex = indexOfName (it.name);
+                if (ex >= 0 && items[(size_t) ex].prompt == it.prompt && items[(size_t) ex].lyrics == it.lyrics) { ++skipped; continue; }   // identical: nothing to do
+                if (ex >= 0)   // same name, different text: keep both, never overwrite
+                {
+                    const auto base = it.name + L (" (importado)", " (imported)");
+                    juce::String nn = base; int n = 2;
+                    while (indexOfName (nn) >= 0) nn = base + " " + juce::String (n++);
+                    it.name = nn;
+                }
+                items.push_back (it); ++added;
+            }
+            status = in.empty() ? "!" + L ("El archivo no contiene elementos validos.", "The file has no valid items.")
+                                : L ("Importados ", "Imported ") + juce::String (added) + (skipped > 0 ? L (" (omitidos ", " (skipped ") + juce::String (skipped) + ")" : juce::String());
+            persist();
+        });
     }
 
     int getNumRows() override { return (int) items.size(); }
@@ -608,14 +727,17 @@ private:
         }
         refreshButtons(); repaint();
     }
-    void deleteKeyPressed (int) override { deleteSelected(); }
+    void deleteKeyPressed (int) override { if (! nameEd.hasKeyboardFocus (true) && ! promptEd.hasKeyboardFocus (true) && ! lyricsEd.hasKeyboardFocus (true)) deleteSelected(); }
 
     Settings& settings;
+    int kind;
     std::function<void (const PromptItem&)> applyFn;
     std::vector<PromptItem> items;
     juce::ListBox list;
     juce::TextEditor nameEd, promptEd, lyricsEd;
-    juce::TextButton loadBtn, saveNewBtn, updateBtn, deleteBtn;
+    juce::TextButton loadBtn, saveNewBtn, updateBtn, deleteBtn, importBtn, exportBtn, structBtn;
+    std::vector<std::unique_ptr<juce::TextButton>> tagBtns;
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::String status;
 };
 
@@ -645,26 +767,29 @@ public:
               L ("Como plugin, el tempo y el compás vienen del DAW (activa «Sync DAW»). En el Standalone eliges el tempo con el control Tempo. Los modelos no siguen el BPM al pie de la letra, así que al terminar la app mide el tempo real, lo ajusta a tu rejilla y recorta a compases exactos. Si la música no tiene un pulso claro (ambiente, pads), solo se recorta. La reproducción va anclada al transporte del DAW; «Inicio (compases)» coloca el clip en la línea de tiempo.",
                  "As a plugin, tempo and time signature come from the DAW (enable \"Host sync\"). In the Standalone you set the tempo with the Tempo control. Models do not follow the BPM exactly, so when it finishes the app measures the real tempo, stretches it onto your grid and trims it to exact bars. If the music has no clear pulse (ambient, pads) it is only trimmed. Playback is locked to the DAW transport; \"Start (bars)\" places the clip on the timeline.") },
             { L ("MODELOS Y VELOCIDAD", "MODELS AND SPEED"),
-              L ("Magenta RealTime 2 Small: ligero, solo instrumental, muy rápido incluso en una GTX 1650 (en esa tarjeta genera más rápido que tiempo real). ACE-Step 1.5 Turbo: más calidad, admite voz y letra, pero es pesado: con menos de 8 GB de VRAM se ejecuta en CPU (unas 6 veces la duración de la música). El cómputo es automático: usa la GPU y, si no cabe o falla, pasa a la CPU. Puedes forzarlo en Ajustes. Los modelos se descargan una vez, con reanudación y verificación; los comparten el plugin y el Standalone.",
-                 "Magenta RealTime 2 Small: light, instrumental only, very fast even on a GTX 1650 (on that card it renders faster than real time). ACE-Step 1.5 Turbo: higher quality, supports vocals and lyrics, but heavy: with less than 8 GB of VRAM it runs on the CPU (about 6 times the length of the music). Compute is automatic: it uses the GPU and falls back to the CPU if it does not fit or fails. You can force it in Settings. Models download once, with resume and verification, and are shared by the plugin and the Standalone.") },
+              L ("Magenta RealTime 2 Small y Stable Audio 3 Small: ligeros, solo instrumentales, muy rápidos incluso en una GTX 1650 (en esa tarjeta genera más rápido que tiempo real). ACE-Step 1.5 Turbo: más calidad, admite voz y letra, pero es pesado: con menos de 8 GB de VRAM se ejecuta en CPU (unas 6 veces la duración de la música). El cómputo es automático: usa la GPU y, si no cabe o falla, pasa a la CPU. Puedes forzarlo en Ajustes. Los modelos se descargan una vez, con reanudación y verificación; los comparten el plugin y el Standalone.",
+                 "Magenta RealTime 2 Small and Stable Audio 3 Small: light, instrumental only, very fast even on a GTX 1650 (on that card it renders faster than real time). ACE-Step 1.5 Turbo: higher quality, supports vocals and lyrics, but heavy: with less than 8 GB of VRAM it runs on the CPU (about 6 times the length of the music). Compute is automatic: it uses the GPU and falls back to the CPU if it does not fit or fails. You can force it in Settings. Models download once, with resume and verification, and are shared by the plugin and the Standalone.") },
             { L ("VOZ Y LETRA", "VOCALS AND LYRICS"),
-              L ("Están desactivadas por defecto (instrumental). Solo se pueden activar con ACE-Step 1.5: elige ese modelo arriba, marca «Voz y letra» y escribe la letra (una línea por verso, con [verse], [chorus]...). Elige el idioma de la voz en Avanzado. Con ACE-Step, la tonalidad «Auto» elige una según la semilla (así el modelo respeta el tempo y va más rápido).",
-                 "They are off by default (instrumental). They can only be enabled with ACE-Step 1.5: choose that model at the top, tick \"Vocals and lyrics\" and write the lyrics (one line per verse, with [verse], [chorus]...). Choose the vocal language in Advanced. With ACE-Step, key \"Auto\" picks one from the seed (that makes the model follow the tempo exactly and run faster).") },
+              L ("Están desactivadas por defecto (instrumental). Solo se pueden activar con ACE-Step 1.5: elige ese modelo arriba, marca «Voz y letra» y escribe la letra (una línea por verso, con [verse], [chorus]...). Elige el idioma de la voz en Avanzado. «Letras / ampliar» abre un editor grande con etiquetas de sección ([intro], [verse], [chorus]...), una estructura típica y tu biblioteca de letras (guardar, cargar, editar, borrar, importar y exportar). Con ACE-Step, la tonalidad «Auto» elige una según la semilla (así el modelo respeta el tempo y va más rápido).",
+                 "They are off by default (instrumental). They can only be enabled with ACE-Step 1.5: choose that model at the top, tick \"Vocals and lyrics\" and write the lyrics (one line per verse, with [verse], [chorus]...). Choose the vocal language in Advanced. \"Lyrics / expand\" opens a large editor with section tags ([intro], [verse], [chorus]...), a typical structure and your lyrics library (save, load, edit, delete, import and export). With ACE-Step, key \"Auto\" picks one from the seed (that makes the model follow the tempo exactly and run faster).") },
             { L ("CAPA: UNA LÍNEA NUEVA SOBRE TU CLIP", "LAYER: A NEW LINE OVER YOUR CLIP"),
               L ("Con ACE-Step y un clip generado, pulsa CAPA, elige la pista (bajo, batería, guitarra, teclado, sintetizador, cuerdas...) y describe lo que quieres, por ejemplo «warm sub bass, simple root notes». La capa se genera con la misma duración y el mismo tempo que el clip y aparece como otra versión (T1 = original, T2 = capa). Arrástrala al DAW en otra pista. Es una función experimental: unas pistas salen mejor que otras.",
                  "With ACE-Step and a generated clip, press LAYER, choose the track (bass, drums, guitar, keyboard, synth, strings...) and describe what you want, for example \"warm sub bass, simple root notes\". The layer is generated with the same length and tempo as the clip and appears as another take (T1 = original, T2 = layer). Drag it onto another DAW track. It is experimental: some tracks work better than others.") },
+            { L ("SAMPLE: LOOPS Y SONIDOS AISLADOS", "SAMPLE: LOOPS AND ISOLATED SOUNDS"),
+              L ("SAMPLE genera loops y sonidos cortos y aislados (un loop de batería, un bajo 808, un arpegio, una textura...) pensados para usarlos como material de producción. Usa Stable Audio 3, que sigue el tempo con precisión; si no lo tienes instalado, al pulsar SAMPLE se abre el panel de modelos para descargarlo (Small: 1,6 GB). Pide siempre un sonido aislado: «drum loop, dry, no melody». Sorpréndeme propone ejemplos de samples en este modo.",
+                 "SAMPLE makes short, isolated loops and sounds (a drum loop, an 808 bass, an arpeggio, a texture...) meant as production material. It uses Stable Audio 3, which follows the tempo precisely; if it is not installed, pressing SAMPLE opens the models panel so you can download it (Small: 1.6 GB). Always ask for an isolated sound: \"drum loop, dry, no melody\". Surprise me suggests sample examples in this mode.") },
             { L ("STEMS Y MIDI (BETA)", "STEMS AND MIDI (BETA)"),
-              L ("STEMS separa el clip en 6 pistas (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB que se descarga desde el panel de modelos. Cada chip se arrastra al DAW. MIDI (beta) convierte el bajo (una sola nota a la vez) y la batería (bombo, caja, charles) en un archivo .mid cuantizado a semicorcheas. No es un transcriptor general: revisa las notas en tu DAW.",
-                 "STEMS splits the clip into 6 tracks (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model that you download from the models panel. Each chip can be dragged into the DAW. MIDI (beta) turns the bass (one note at a time) and the drums (kick, snare, hats) into a .mid file quantised to 16th notes. It is not a general transcriber: check the notes in your DAW.") },
+              L ("STEMS separa el clip en 6 pistas (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB que se descarga desde el panel de modelos. Al separar, se crea también un archivo MIDI (beta) con tres pistas: el bajo (una nota a la vez), los acordes (tríadas mayores y menores, una decisión por pulso) y la batería (bombo, caja, charles), cuantizado a semicorcheas. Cada chip se arrastra al DAW. No es un transcriptor general: revisa las notas en tu DAW.",
+                 "STEMS splits the clip into 6 tracks (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model that you download from the models panel. Separating also creates a MIDI file (beta) with three tracks: the bass (one note at a time), the chords (major and minor triads, one decision per beat) and the drums (kick, snare, hats), quantised to 16th notes. Each chip can be dragged into the DAW. It is not a general transcriber: check the notes in your DAW.") },
             { L ("PROMPTS", "PROMPTS"),
-              L ("Guía de prompts: bloques de estilo, ánimo, instrumentos y producción, y prompts completos. Sorpréndeme: un prompt de ejemplo al azar. Mis prompts: guarda, carga, edita y borra tus prompts (lo que borra o sobrescribe pide confirmación). Para una línea suelta pide «drums only, no melody» o «bass only».",
-                 "Prompt guide: building blocks for style, mood, instruments and production, plus full prompts. Surprise me: a random example prompt. My prompts: save, load, edit and delete your own prompts (anything that deletes or overwrites asks for confirmation). For a lone line ask for \"drums only, no melody\" or \"bass only\".") },
+              L ("Guía de prompts: bloques de estilo, ánimo, instrumentos y producción, y prompts completos. Sorpréndeme: un prompt de ejemplo al azar. Mis prompts: guarda, carga, edita, borra, importa y exporta tus prompts (lo que borra o sobrescribe pide confirmación). Para una línea suelta pide «drums only, no melody» o «bass only».",
+                 "Prompt guide: building blocks for style, mood, instruments and production, plus full prompts. Surprise me: a random example prompt. My prompts: save, load, edit, delete, import and export your own prompts (anything that deletes or overwrites asks for confirmation). For a lone line ask for \"drums only, no melody\" or \"bass only\".") },
             { L ("AVANZADO", "ADVANCED"),
               L ("Pasos, semilla (la misma semilla repite el resultado), variaciones (varias versiones seguidas, T1-T4), creatividad, top-p, top-k, repetición, sampler, shift, prompt negativo, idioma de la voz, cómputo, ajuste automático de tempo y crossfade del loop.",
                  "Steps, seed (the same seed repeats the result), variations (several takes in a row, T1-T4), creativity, top-p, top-k, repetition, sampler, shift, negative prompt, vocal language, compute, automatic tempo lock and loop crossfade.") },
             { L ("RESULTADOS", "RESULTS"),
-              L ("Arrastra la onda al DAW: es un WAV de 24 bits ya ajustado a tus compases. También se guarda en la carpeta de resultados (Abrir carpeta) y dentro de tu proyecto, así que al reabrirlo sigue ahí. Si cierras la ventana del plugin durante una generación, ésta continúa.",
-                 "Drag the waveform into the DAW: it is a 24-bit WAV already fitted to your bars. It is also saved in the results folder (Open folder) and inside your project, so it is still there when you reopen it. If you close the plugin window during a generation, it keeps running.") },
+              L ("Arrastra la onda al DAW: es un WAV de 24 bits ya ajustado a tus compases. También se guarda en la carpeta de resultados (Abrir carpeta) y dentro de tu proyecto, así que al reabrirlo sigue ahí. Si cierras la ventana del plugin durante una generación, ésta continúa. La última generación se recuerda: al abrir de nuevo el plugin o el Standalone vuelve a estar cargada.",
+                 "Drag the waveform into the DAW: it is a 24-bit WAV already fitted to your bars. It is also saved in the results folder (Open folder) and inside your project, so it is still there when you reopen it. If you close the plugin window during a generation, it keeps running. The last generation is remembered: when you open the plugin or the Standalone again it is loaded back.") },
             { L ("PROBLEMAS FRECUENTES", "TROUBLESHOOTING"),
               L ("• Error del motor: pulsa «Abrir registro» (aparece junto al estado) y comparte el contenido.\n• La descarga se corta: vuelve a pulsar Descargar; se reanuda.\n• No se puede escribir en la carpeta de modelos: elige otra en el panel de modelos.\n• Va lento: usa el modelo ligero o reduce los compases.\n• Windows SmartScreen: «Más información» → «Ejecutar de todas formas» (los binarios no están firmados).\n• Restaurar todo: Ajustes → Restaurar valores por defecto.",
                  "• Engine error: press \"Open log\" (next to the status) and share its contents.\n• The download stops: press Download again; it resumes.\n• Cannot write to the models folder: choose another one in the models panel.\n• It is slow: use the light model or fewer bars.\n• Windows SmartScreen: \"More info\" → \"Run anyway\" (the binaries are not code-signed).\n• Reset everything: Settings → Restore defaults.") },

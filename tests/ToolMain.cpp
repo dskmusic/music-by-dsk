@@ -143,9 +143,32 @@ static void testMidi()
     CHECK (kicks >= 3 && kicks <= 5);
     CHECK (hats >= 3);
     const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mbd-test.mid");
-    CHECK (midi::writeFile (f, bl, dh, bpm, 4, 4));
+    CHECK (midi::writeFile (f, bl, {}, dh, bpm, 4, 4));
     juce::FileInputStream in (f); juce::MidiFile mf; CHECK (in.openedOk() && mf.readFrom (in) && mf.getNumTracks() == 3);
     f.deleteFile();
+}
+
+static void testChords()
+{
+    const double sr = 44100.0, bpm = 100.0, beat = 60.0 / bpm;
+    juce::AudioBuffer<float> b (2, (int) (4 * beat * sr)); b.clear();
+    auto tone = [&] (double hz, int fromBeat, int beats)
+    {
+        for (int i = (int) (fromBeat * beat * sr); i < (int) ((fromBeat + beats) * beat * sr) && i < b.getNumSamples(); ++i)
+        {
+            const float v = 0.15f * (std::sin (juce::MathConstants<double>::twoPi * hz * i / sr) + 0.4f * std::sin (juce::MathConstants<double>::twoPi * 2 * hz * i / sr));
+            b.addSample (0, i, v); b.addSample (1, i, v);
+        }
+    };
+    for (double hz : { 261.63, 329.63, 392.0 }) tone (hz, 0, 2);    // C major
+    for (double hz : { 220.0, 261.63, 329.63 }) tone (hz, 2, 2);    // A minor
+    const auto c = midi::chords (b, sr, bpm);
+    CHECK (c.size() == 6);
+    if (c.size() == 6)
+    {
+        CHECK (c[0].note == 48 && c[1].note == 52 && c[2].note == 55 && std::abs (c[0].startBeat) < 0.01 && std::abs (c[0].lenBeat - 2.0) < 0.01);
+        CHECK (c[3].note == 57 && c[4].note == 60 && c[5].note == 64 && std::abs (c[3].startBeat - 2.0) < 0.01);
+    }
 }
 
 static void testCatalog()
@@ -208,6 +231,11 @@ static void testProcessor()
         p.processBlock (b, m);
         p.setClip (clip);                                              // generating again also stops and rewinds
         CHECK (! p.standalonePlaying.load());
+    }
+    {   // the last generation is remembered even without a saved project: a brand-new instance loads it
+        juce::Thread::sleep (800);
+        MusicProcessor fresh;
+        CHECK (fresh.getClip() != nullptr && fresh.getClip()->bars == clip->bars && std::abs (fresh.getClip()->audio.getNumSamples() - clip->audio.getNumSamples()) < 2);
     }
     // state round trip keeps the clip
     juce::MemoryBlock mb; p.getStateInformation (mb);
@@ -317,11 +345,12 @@ static int cmdScreenshot (const juce::File& dir, const juce::String& lang, const
     juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
     save (snap (*ed), dir.getChildFile ("generating.png"));
     ed->getStage().setBusy (false);
-    const char* names[] = { "guide", "models", "settings", "advanced", "prompts", "help" };
+    const char* names[] = { "guide", "models", "settings", "advanced", "prompts", "help", "lyrics" };
     ui::savePrompts (proc.settings, { { "Rainy lo-fi", "Lo-fi hip hop beat, dusty vinyl, mellow Rhodes piano, soft drums, rainy night", "" },
                                   { "Epic trailer", "Epic orchestral trailer music, taiko drums, powerful brass, rising strings", "" },
                                   { "Warm ambient", "Cinematic ambient piano and strings, slow, emotional, wide reverb", "" } });
-    for (int i = 1; i <= 6; ++i)
+    ui::savePrompts (proc.settings, { { "Sunrise ballad", "", "[verse]\nSoft morning light is touching the window\nI hear the city waking below\n[chorus]\nStay with the rhythm, let it carry us home" }, { "Night drive", "", "[verse]\nNeon rain on the empty road\n[chorus]\nKeep on driving, never slow" } }, 1);
+    for (int i = 1; i <= 7; ++i)
     {
         testForceInstalled() = (i != 2);   // the models panel is shown as on a first run
         ed->openOverlay (i);
@@ -462,7 +491,7 @@ static int cmdMidi (const juce::File& dir, double bpm, const juce::File& out)
     int k = 0, sn = 0, h = 0; for (auto& d : drums) { k += d.note == 36; sn += d.note == 38; h += d.note == 42; }
     std::puts (("bass notes " + juce::String ((int) bass.size()) + " | drums kick " + juce::String (k) + " snare " + juce::String (sn) + " hat " + juce::String (h)).toRawUTF8());
     for (size_t i = 0; i < bass.size() && i < 12; ++i) std::puts (("  bass beat " + juce::String (bass[i].startBeat, 2) + " len " + juce::String (bass[i].lenBeat, 2) + " note " + juce::String (bass[i].note)).toRawUTF8());
-    return midi::writeFile (out, bass, drums, bpm, 4, 4) ? 0 : 1;
+    return midi::writeFile (out, bass, {}, drums, bpm, 4, 4) ? 0 : 1;
 }
 
 int main (int argc, char** argv)
@@ -471,7 +500,8 @@ int main (int argc, char** argv)
     const juce::String cmd = argc > 1 ? argv[1] : "";
     if (cmd == "test")
     {
-        testDsp(); testMidi(); testCatalog(); testProcessor();
+        settingsOverrideFile() = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mbd-test-settings.xml");   // never read or write the user's real data
+        testDsp(); testMidi(); testChords(); testCatalog(); testProcessor();
         std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
         return failures == 0 ? 0 : 1;
     }

@@ -83,8 +83,8 @@ class StemJob : public juce::Thread
 {
 public:
     struct State { bool done = false, failed = false; juce::String error, phase; float progress = 0.0f; std::vector<std::pair<juce::String, juce::File>> stems; };
-    StemJob (Settings& s, juce::AudioBuffer<float> audio, double sr, juce::String baseName)
-        : juce::Thread ("MBD stems"), settings (s), input (std::move (audio)), rate (sr), base (std::move (baseName)) {}
+    StemJob (Settings& s, juce::AudioBuffer<float> audio, double sr, juce::String baseName, double bpm = 120.0, int num = 4, int den = 4)
+        : juce::Thread ("MBD stems"), settings (s), input (std::move (audio)), rate (sr), base (std::move (baseName)), clipBpm (bpm), sigNum (num), sigDen (den) {}
     ~StemJob() override { cancel(); stopThread (8000); }
     void cancel();
     State state() const { std::lock_guard<std::mutex> l (m); State s = st; if (! s.done) s.progress = (float) juce::jlimit (0.0, 0.95, (juce::Time::getMillisecondCounterHiRes() * 0.001 - t0) / estTotal); return s; }
@@ -95,6 +95,7 @@ private:
     juce::AudioBuffer<float> input;
     double rate;
     juce::String base;
+    double clipBpm = 120.0; int sigNum = 4, sigDen = 4;
     mutable std::mutex m;
     State st;
     double t0 = 0.0, estTotal = 20.0;

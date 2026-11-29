@@ -34,9 +34,9 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     gx::uiEnglish() = forcedLanguage().isNotEmpty() ? forcedLanguage() == "en" : settings.english();
     setLookAndFeel (&lnf);
     addAndMakeVisible (root);
-    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &fullBtn, &loopBtn, &layerBtn,
+    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &sampleBtn, &fullBtn, &loopBtn, &layerBtn,
                                                               &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &trackBox, &syncToggle, &loopToggle, &vocalsToggle,
-                                                              &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
+                                                              &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
     {
@@ -47,8 +47,8 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     root.addChildComponent (toastLabel);
     toastLabel.setInterceptsMouseClicks (false, false);
     toastLabel.setJustificationType (juce::Justification::centred);
-    toastLabel.setFont (font (13.0f, true));
-    toastLabel.setColour (juce::Label::backgroundColourId, col::bgDeep.withAlpha (0.96f));
+    toastLabel.setFont (font (15.0f, true));
+    toastLabel.setColour (juce::Label::backgroundColourId, col::bgDeep.withAlpha (0.94f));
     toastLabel.setColour (juce::Label::outlineColourId, col::accent);
     toastLabel.setColour (juce::Label::textColourId, col::text);
 
@@ -58,43 +58,28 @@ MusicEditor::MusicEditor (MusicProcessor& p)
 
     fullBtn.setClickingTogglesState (true); loopBtn.setClickingTogglesState (true);
     fullBtn.setRadioGroupId (11); loopBtn.setRadioGroupId (11);
-    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) { layerMode = false; setMode (false); } };
-    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) { layerMode = false; setMode (true); } };
-    midiBtn.onClick = [this]
+    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) { layerMode = sampleMode = false; setMode (false); } };
+    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) { layerMode = sampleMode = false; setMode (true); } };
+    sampleBtn.setClickingTogglesState (true); sampleBtn.setRadioGroupId (11);
+    sampleBtn.onClick = [this]
     {
-        auto clip = proc.getClip();
-        if (clip == nullptr || proc.stemsOf != clip || proc.stems.empty()) { toast (L ("Primero separa los stems del clip.", "Separate the clip's stems first.")); return; }
-        juce::AudioFormatManager fm; fm.registerBasicFormats();
-        auto load = [&] (const juce::String& n, juce::AudioBuffer<float>& b, double& sr)
+        sampleMode = sampleBtn.getToggleState();
+        if (sampleMode)
         {
-            for (auto& pr : proc.stems)
-                if (pr.first == n)
-                {
-                    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (pr.second));
-                    if (rd == nullptr) return false;
-                    b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); sr = rd->sampleRate; return true;
-                }
-            return false;
-        };
-        juce::AudioBuffer<float> bb, dd; double sb = 44100.0, sd = 44100.0;
-        std::vector<midi::Note> bass, drums;
-        if (load ("bass", bb, sb)) bass = midi::bassLine (bb, sb, clip->bpm);
-        if (load ("drums", dd, sd)) drums = midi::drumHits (dd, sd, clip->bpm);
-        if (bass.empty() && drums.empty()) { toast (L ("No se han encontrado notas en el bajo ni en la bateria.", "No notes were found in the bass or drums.")); return; }
-        const auto dir = proc.stems.front().second.getParentDirectory();
-        const auto f = dir.getChildFile (dir.getFileName().replace ("-stems", "") + ".mid");
-        if (! midi::writeFile (f, bass, drums, clip->bpm, clip->num, clip->den)) { toast (L ("No se pudo escribir el MIDI.", "Could not write the MIDI file.")); return; }
-        proc.stems.erase (std::remove_if (proc.stems.begin(), proc.stems.end(), [] (auto& pr) { return pr.first == "midi"; }), proc.stems.end());
-        proc.stems.push_back ({ "midi", f });
-        toast (L ("MIDI (beta): ", "MIDI (beta): ") + juce::String ((int) bass.size()) + L (" notas de bajo, ", " bass notes, ") + juce::String ((int) drums.size()) + L (" golpes de bateria. Arrastra el chip MIDI.", " drum hits. Drag the MIDI chip."));
+            layerMode = false;
+            if (barsSlider.getValue() > 8) barsSlider.setValue (2, juce::dontSendNotification);
+            if (sampleModel() == nullptr) { toast (L ("SAMPLE necesita Stable Audio 3 (Small, 1,6 GB): descargalo en MODELO.", "SAMPLE needs Stable Audio 3 (Small, 1.6 GB): download it under MODEL.")); openOverlay (2); }
+        }
+        updateEnabled(); repaint();
     };
     layerBtn.setClickingTogglesState (true); layerBtn.setRadioGroupId (11);
-    layerBtn.onClick = [this] { layerMode = layerBtn.getToggleState(); if (! layerMode) fullBtn.setToggleState (! gp.loop, juce::dontSendNotification), loopBtn.setToggleState (gp.loop, juce::dontSendNotification); updateEnabled(); repaint(); };
+    layerBtn.onClick = [this] { layerMode = layerBtn.getToggleState(); if (layerMode) sampleMode = false; if (! layerMode) fullBtn.setToggleState (! gp.loop, juce::dontSendNotification), loopBtn.setToggleState (gp.loop, juce::dontSendNotification); updateEnabled(); repaint(); };
     { const char* tr[] = { "bass", "drums", "guitar", "keyboard", "synth", "strings", "brass", "woodwinds", "percussion", "fx" }; for (int i = 0; i < 10; ++i) trackBox.addItem (tr[i], i + 1); trackBox.setSelectedId (1, juce::dontSendNotification); }
-    for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn }) b->getProperties().set ("small", true);
+    for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &fullBtn, &loopBtn, &layerBtn, &sampleBtn }) b->getProperties().set ("small", true);
     root.addAndMakeVisible (logoLink);
     logoLink.onHover = [this] (bool h) { logoHover = h; root.repaint (0, 0, 460, 64); };
     generateBtn.getProperties().set ("big", true);
+    playBtn.setColour (juce::TextButton::buttonColourId, col::accent); playBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
     generateBtn.setColour (juce::TextButton::buttonColourId, col::accent);
     generateBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
 
@@ -122,10 +107,11 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     helpBtn.onClick = [this] { openOverlay (6); };
     guideBtn.onClick = [this] { openOverlay (1); };
     advBtn.onClick = [this] { openOverlay (4); };
+    lyricsBtn.onClick = [this] { openOverlay (7); };
     promptsBtn.onClick = [this] { openOverlay (5); };
     surpriseBtn.onClick = [this]
     {
-        const auto& ex = guideExamples();
+        const auto& ex = sampleMode ? sampleExamples() : guideExamples();
         prompt.setText (juce::String::fromUTF8 (ex[(size_t) juce::Random::getSystemRandom().nextInt ((int) ex.size())]), true);
     };
     logBtn.getProperties().set ("small", true);
@@ -142,7 +128,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
         if (sp == nullptr || ! isModelInstalled (settings, *sp) || ! isWorkerInstalled (settings)) { toast (L ("Descarga el separador de stems (41 MB) en MODELO.", "Download the stem separator (41 MB) under MODEL.")); openOverlay (2); return; }
         if (proc.stemJob != nullptr && ! proc.stemJob->state().done) return;
         proc.stems.clear(); proc.stemsOf = clip;
-        proc.stemJob = std::make_unique<StemJob> (settings, clip->audio, clip->sampleRate, clip->file != juce::File() ? clip->file.getFileNameWithoutExtension() : juce::String ("clip"));
+        proc.stemJob = std::make_unique<StemJob> (settings, clip->audio, clip->sampleRate, clip->file != juce::File() ? clip->file.getFileNameWithoutExtension() : juce::String ("clip"), clip->bpm, clip->num, clip->den);
         proc.stemJob->startThread();
     };
     folderBtn.onClick = [this] { settings.outputDir().createDirectory(); settings.outputDir().revealToUser(); };
@@ -162,6 +148,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     root.painter = [this] (juce::Graphics& g) { g.fillAll (col::bg); paintHeader (g); paintCards (g); };
     tooltips = std::make_unique<juce::TooltipWindow> (&root, 600);
     setWantsKeyboardFocus (true);
+    juce::Desktop::getInstance().addGlobalMouseListener (this);
     for (auto* c : root.getChildren()) if (dynamic_cast<juce::Button*> (c) != nullptr) c->setWantsKeyboardFocus (false);
     for (auto& t : takeBtns) t.setWantsKeyboardFocus (false);
     loadUi();
@@ -187,6 +174,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
 
 MusicEditor::~MusicEditor()
 {
+    juce::Desktop::getInstance().removeGlobalMouseListener (this);
     stopTimer();
     saveUi();
     if (proc.generator != nullptr) proc.generator->onFinished = nullptr;   // jobs keep running without a window
@@ -211,14 +199,15 @@ void MusicEditor::layout()
     guideBtn.setBounds (32, 232, 100, 30); surpriseBtn.setBounds (140, 232, 100, 30); promptsBtn.setBounds (248, 232, 100, 30); advBtn.setBounds (356, 232, 100, 30);
     logoLink.setBounds (16, 6, 330, 56);
     cardTiming = { 16, 310, 456, 204 };
-    fullBtn.setBounds (32, 338, 140, 32); loopBtn.setBounds (178, 338, 140, 32); layerBtn.setBounds (324, 338, 132, 32);
+    fullBtn.setBounds (32, 338, 100, 32); loopBtn.setBounds (140, 338, 100, 32); layerBtn.setBounds (248, 338, 100, 32); sampleBtn.setBounds (356, 338, 100, 32);
     barsSlider.setBounds (112, 380, 160, 28);
     sigBox.setBounds (360, 380, 96, 28);
     keyBox.setBounds (112, 416, 160, 28); trackBox.setBounds (112, 416, 160, 28);
     syncToggle.setBounds (360, 416, 100, 28);
     bpmSlider.setBounds (112, 452, 344, 28);
     cardVoice = { 16, 522, 456, 104 };
-    vocalsToggle.setBounds (28, 546, 300, 24);
+    vocalsToggle.setBounds (28, 546, 262, 24);
+    lyricsBtn.setBounds (300, 544, 156, 26);
     lyrics.setBounds (32, 574, 424, 44);
     generateBtn.setBounds (16, 636, 456, 66);
 
@@ -229,12 +218,12 @@ void MusicEditor::layout()
     offsetSlider.setBounds (820, 460, 150, 24);
     gainSlider.setBounds (990, 460, 160, 24);
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 506, 60, 32);
-    folderBtn.setBounds (790, 506, 130, 32); midiBtn.setBounds (930, 506, 104, 32); stemsBtn.setBounds (1044, 506, 106, 32);
+    folderBtn.setBounds (790, 506, 130, 32); stemsBtn.setBounds (930, 506, 220, 32);
     cardStems = { 488, 548, 676, 58 };
     for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 80 + (int) i * 84, cardStems.getY() + 15, 78, 30);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
-    toastLabel.setBounds (290, 566, 600, 40);
+    toastLabel.setBounds (578, 100, 496, 48);
     if (overlay != nullptr) overlay->setBounds (root.getLocalBounds());
 }
 
@@ -246,17 +235,25 @@ void MusicEditor::applyLanguage()
     surpriseBtn.setButtonText (L ("Sorprendeme", "Surprise me"));
     advBtn.setButtonText (L ("Avanzado...", "Advanced..."));
     promptsBtn.setButtonText (L ("Mis prompts", "My prompts"));
-    fullBtn.setButtonText (L ("PISTA COMPLETA", "FULL TRACK")); loopBtn.setButtonText (L ("LOOP / FRASE", "LOOP / PHRASE")); layerBtn.setButtonText (L ("CAPA", "LAYER"));
+    lyricsBtn.setButtonText (L ("Letras / ampliar", "Lyrics / expand"));
+    fullBtn.setButtonText (L ("PISTA", "TRACK")); loopBtn.setButtonText (L ("LOOP", "LOOP")); sampleBtn.setButtonText (L ("SAMPLE", "SAMPLE")); layerBtn.setButtonText (L ("CAPA", "LAYER"));
     syncToggle.setButtonText (L ("Sync DAW", "Host sync")); loopToggle.setButtonText (L ("Loop", "Loop"));
-    vocalsToggle.setButtonText (L ("Voz y letra (desactivada = instrumental)", "Vocals and lyrics (off = instrumental)"));
+    vocalsToggle.setButtonText (L ("Voz y letra (off = instrumental)", "Vocals and lyrics (off = instrumental)"));
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
     playBtn.setButtonText (proc.isStandalone() ? L ("PLAY", "PLAY") : L ("PREESC.", "PREVIEW")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
     logBtn.setButtonText (L ("Abrir registro", "Open log"));
-    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (beta)"); stemsBtn.setButtonText ("Stems");
+    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); stemsBtn.setButtonText ("Stems + MIDI (beta)");
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
     helpBtn.setButtonText (L ("AYUDA", "HELP"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
     stage.repaint(); repaint();
+}
+
+const ModelSpec* MusicEditor::sampleModel() const
+{
+    for (const char* id : { "sa3-small", "sa3-medium" })
+        if (const auto* m = findModel (id)) if (isModelInstalled (settings, *m)) return m;
+    return nullptr;
 }
 
 void MusicEditor::setMode (bool loop)
@@ -297,16 +294,16 @@ void MusicEditor::updateEnabled()
     const bool canLayer = spec != nullptr && spec->family == "ace_step" && installed && proc.getClip() != nullptr && ! generating;
     if (layerMode && ! canLayer && ! generating) layerMode = false;
     layerBtn.setEnabled (canLayer);
-    fullBtn.setToggleState (! layerMode && ! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (! layerMode && gp.loop, juce::dontSendNotification); layerBtn.setToggleState (layerMode, juce::dontSendNotification);
+    fullBtn.setToggleState (! layerMode && ! sampleMode && ! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (! layerMode && ! sampleMode && gp.loop, juce::dontSendNotification);
+    layerBtn.setToggleState (layerMode, juce::dontSendNotification); sampleBtn.setToggleState (sampleMode, juce::dontSendNotification);
     trackBox.setVisible (layerMode); keyBox.setVisible (! layerMode);
     barsSlider.setEnabled (! layerMode);
     logBtn.setVisible (lastFailed);
     generateBtn.setEnabled (! generating);
-    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
+    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : ((sampleMode ? sampleModel() != nullptr : installed) ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : sampleMode ? L ("GENERAR SAMPLE", "GENERATE SAMPLE") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
     for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
     stemsBtn.setEnabled (proc.getClip() != nullptr && ! (proc.stemJob != nullptr));
-    midiBtn.setEnabled (proc.stemsOf != nullptr && proc.stemsOf == proc.getClip() && ! proc.stems.empty());
 }
 
 juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
@@ -316,10 +313,13 @@ juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
 
 void MusicEditor::startGenerate()
 {
-    const auto* spec = findModel (settings.activeModel());
+    proc.standalonePlaying = false; proc.rewindRequest = true;   // a running preview stops when a new generation starts
+    const auto* spec = sampleMode ? sampleModel() : findModel (settings.activeModel());
+    if (sampleMode && spec == nullptr) { toast (L ("SAMPLE necesita Stable Audio 3: descargalo en MODELO.", "SAMPLE needs Stable Audio 3: download it under MODEL.")); openOverlay (2); return; }
     if (spec == nullptr || ! isModelInstalled (settings, *spec) || ! isWorkerInstalled (settings)) { openOverlay (2); return; }
     saveUi();
     gp.modelId = spec->id;
+    if (sampleMode) gp.loop = true;   // samples are short loops
     gp.prompt = prompt.getText();
     gp.vocals = vocalsToggle.getToggleState() && spec->vocals;
     gp.lyrics = lyrics.getText();
@@ -463,10 +463,13 @@ void MusicEditor::openOverlay (int which)
             [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->resetToDefaults(); }); }));
     else if (which == 4)
         showOverlay (std::make_unique<AdvancedDialog> (gp, [this] { dirty = true; }));
+    else if (which == 7)
+        showOverlay (std::make_unique<PromptsDialog> (settings, 1, PromptItem { juce::String(), juce::String(), lyrics.getText() },
+            [this] (const PromptItem& it) { lyrics.setText (it.lyrics, true); dirty = true; }));
     else if (which == 6)
         showOverlay (std::make_unique<HelpDialog>());
     else if (which == 5)
-        showOverlay (std::make_unique<PromptsDialog> (settings, PromptItem { juce::String(), prompt.getText(), lyrics.getText() },
+        showOverlay (std::make_unique<PromptsDialog> (settings, 0, PromptItem { juce::String(), prompt.getText(), lyrics.getText() },
             [this] (const PromptItem& it) { prompt.setText (it.prompt, true); lyrics.setText (it.lyrics, true); dirty = true; }));
 }
 
@@ -558,7 +561,7 @@ void MusicEditor::timerCallback()
         if (st.done)
         {
             if (st.failed) { info = L ("Error al separar stems: ", "Stem separation failed: ") + st.error.replaceCharacters ("\r\n", "  ").substring (0, 140); lastFailed = false; }
-            else { proc.stems = st.stems; toast (L ("Stems listos: arrastra cada pista a tu DAW.", "Stems ready: drag each track into your DAW.")); }
+            else { proc.stems = st.stems; toast (L ("Stems y MIDI listos: arrastra cada chip a tu DAW.", "Stems and MIDI ready: drag each chip into your DAW.")); }
             proc.stemJob.reset();
         }
     }
@@ -611,7 +614,8 @@ void MusicEditor::paintCards (juce::Graphics& g)
     head (L ("REPRODUCCION", "PLAYBACK"), cardTransport);
     head ("STEMS", cardStems); head (L ("ESTADO", "STATUS"), cardInfo);
     g.setColour (col::textDim); g.setFont (font (11.5f));
-    g.drawText (L ("Consejo: describe estilo, ambiente e instrumentos; en ingles funciona mejor.", "Tip: describe style, mood and instruments; English works best."), 32, 270, 424, 20, juce::Justification::centredLeft);
+    g.drawText (sampleMode ? L ("Sample: pide un sonido o loop aislado (ej. \"drum loop, dry, no melody\").", "Sample: ask for one isolated sound or loop (e.g. \"drum loop, dry, no melody\").")
+                           : L ("Consejo: describe estilo, ambiente e instrumentos; en ingles funciona mejor.", "Tip: describe style, mood and instruments; English works best."), 32, 270, 424, 20, juce::Justification::centredLeft);
     g.setColour (col::text); g.setFont (font (12.5f));
     g.drawText (L ("Compases", "Bars"), 32, 380, 80, 28, juce::Justification::centredLeft);
     g.drawText (L ("Compas", "Time sig."), 284, 380, 74, 28, juce::Justification::centredLeft);
@@ -630,7 +634,7 @@ void MusicEditor::paintCards (juce::Graphics& g)
     g.drawText (L ("Salida", "Output"), 990, 442, 150, 16, juce::Justification::centredLeft);
     {
         g.setFont (font (11.0f));
-        g.drawText (proc.hostIsPlaying.load() ? L ("Sonando", "Playing") : L ("Espacio = play/pausa", "Space = play/pause"), 700, 496, 200, 14, juce::Justification::centredLeft);
+        
     }
     // meter
     const float pk = juce::jlimit (0.0f, 1.0f, proc.peak.load() * 1.0f);
@@ -692,4 +696,12 @@ bool MusicEditor::keyPressed (const juce::KeyPress& k)
         return true;
     }
     return false;
+}
+
+void MusicEditor::mouseDown (const juce::MouseEvent& e)
+{
+    auto* c = e.eventComponent;
+    if (c == nullptr || (c != this && ! isParentOf (c))) return;
+    if (auto* f = juce::Component::getCurrentlyFocusedComponent())
+        if (dynamic_cast<juce::TextEditor*> (f) != nullptr && c != f && ! f->isParentOf (c)) grabKeyboardFocus();   // click outside the text box: stop typing there
 }

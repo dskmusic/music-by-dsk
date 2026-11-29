@@ -10,5 +10,8 @@ struct Note { double startBeat = 0.0, lenBeat = 0.25; int note = 36, vel = 90; }
 
 std::vector<Note> bassLine (const juce::AudioBuffer<float>& stem, double sampleRate, double bpm);
 std::vector<Note> drumHits (const juce::AudioBuffer<float>& stem, double sampleRate, double bpm);
-bool writeFile (const juce::File&, const std::vector<Note>& bass, const std::vector<Note>& drums, double bpm, int num, int den);
+std::vector<Note> chords (const juce::AudioBuffer<float>& harmonicMix, double sampleRate, double bpm);   // major/minor triads, one decision per beat
+bool writeFile (const juce::File&, const std::vector<Note>& bass, const std::vector<Note>& chords, const std::vector<Note>& drums, double bpm, int num, int den);
+// stems folder (bass.wav, drums.wav, other/piano/guitar.wav) -> one .mid with Bass, Chords and Drums tracks
+bool midiFromStems (const juce::File& stemsDir, double bpm, int num, int den, const juce::File& out, juce::String* summary = nullptr);
 }

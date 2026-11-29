@@ -15,11 +15,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout MusicProcessor::layout()
     return l;
 }
 
+static juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>& b, double sr);
+
 MusicProcessor::MusicProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "Music", layout())
 {
     apvts.state.getOrCreateChildWithName ("ui", nullptr);
+    loadLastClip();   // a project state restored later replaces this
 }
 
 bool MusicProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -57,11 +60,54 @@ void MusicProcessor::pushPlayClip()
     }
 }
 
-void MusicProcessor::setClip (std::shared_ptr<gx::Clip> c)
+void MusicProcessor::setClip (std::shared_ptr<gx::Clip> c, bool persist)
 {
     standalonePlaying = false; rewindRequest = true;   // generating or switching takes: back to the start, stopped
     uiClip = std::move (c);
     pushPlayClip();
+    if (persist) persistClip (uiClip);
+}
+
+// The last clip is also kept in the app-data folder (FLAC + a small JSON), so it comes back when the plugin or the Standalone is
+// opened again, with or without a saved DAW project.
+void MusicProcessor::persistClip (const std::shared_ptr<gx::Clip>& c)
+{
+    if (c == nullptr) return;
+    const auto dir = settings.dataDir();
+    juce::Thread::launch ([c, dir]
+    {
+        dir.createDirectory();
+        const auto mb = encodeFlac (c->audio, c->sampleRate);
+        dir.getChildFile ("last-clip.flac").replaceWithData (mb.getData(), mb.getSize());
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("bpm", c->bpm); o->setProperty ("bars", c->bars); o->setProperty ("num", c->num); o->setProperty ("den", c->den);
+        o->setProperty ("loop", c->loop); o->setProperty ("seed", c->seed); o->setProperty ("sr", c->sampleRate);
+        o->setProperty ("prompt", c->prompt); o->setProperty ("name", c->name); o->setProperty ("wav", c->file.getFullPathName());
+        dir.getChildFile ("last-clip.json").replaceWithText (juce::JSON::toString (juce::var (o)));
+    });
+}
+
+void MusicProcessor::loadLastClip()
+{
+    const auto dir = settings.dataDir();
+    const auto json = dir.getChildFile ("last-clip.json"), flac = dir.getChildFile ("last-clip.flac");
+    if (! json.existsAsFile() || ! flac.existsAsFile()) return;
+    const auto v = juce::JSON::parse (json);
+    if (! v.isObject()) return;
+    juce::FlacAudioFormat f;
+    auto in = std::make_unique<juce::FileInputStream> (flac);
+    if (! in->openedOk()) return;
+    std::unique_ptr<juce::AudioFormatReader> rd (f.createReaderFor (in.release(), true));
+    if (rd == nullptr || rd->lengthInSamples < 16) return;
+    auto clip = std::make_shared<gx::Clip>();
+    clip->audio.setSize ((int) rd->numChannels, (int) rd->lengthInSamples);
+    rd->read (&clip->audio, 0, (int) rd->lengthInSamples, 0, true, true);
+    clip->sampleRate = rd->sampleRate;
+    clip->bpm = v["bpm"]; clip->bars = v["bars"]; clip->num = v["num"]; clip->den = v["den"]; clip->loop = v["loop"]; clip->seed = v["seed"];
+    clip->prompt = v["prompt"].toString(); clip->name = v["name"].toString();
+    const juce::File wav (v["wav"].toString());
+    if (wav.existsAsFile()) clip->file = wav;   // keeps the drag-to-DAW source if it is still there
+    setClip (clip, false);
 }
 
 void MusicProcessor::purgeRetired()
@@ -215,7 +261,7 @@ void MusicProcessor::setStateInformation (const void* data, int size)
                 clip->bpm = c.getProperty ("bpm", 120.0); clip->bars = c.getProperty ("bars", 4); clip->num = c.getProperty ("num", 4);
                 clip->den = c.getProperty ("den", 4); clip->loop = c.getProperty ("loop", true); clip->seed = c.getProperty ("seed", 0);
                 clip->prompt = c.getProperty ("prompt").toString(); clip->name = c.getProperty ("name").toString();
-                setClip (clip);
+                setClip (clip, false);
             }
         }
 }

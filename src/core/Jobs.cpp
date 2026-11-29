@@ -1,5 +1,6 @@
 #include "Jobs.h"
 #include "Dsp.h"
+#include "Midi.h"
 #include <juce_cryptography/juce_cryptography.h>
 
 namespace gx
@@ -154,6 +155,12 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         ro ("shift", juce::String (p.shift, 3));
         if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
     }
+    else if (m.family == "stable_audio")   // Stable Audio 3: text-to-music, instrumental
+    {
+        a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()), "--num-inference-steps", juce::String (juce::jmax (1, p.steps)) });
+        if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
+        if (p.sampler == "euler") ro ("sampler_mode", "euler");
+    }
     else   // magenta_realtime_2: text style prompt, instrumental only; every option is a request option (see its docs)
     {
         a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()) });
@@ -162,8 +169,8 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         ro ("top_k", juce::String (juce::jmax (0, p.topK > 0 ? p.topK : 40)));
         ro ("seed", juce::String (seed));
     }
-    if (m.family == "ace_step") a.addArray ({ "--duration-seconds", juce::String (seconds, 2) });
-    if (m.family == "ace_step") a.addArray ({ "--seed", juce::String (seed) });
+    if (m.family == "ace_step" || m.family == "stable_audio") a.addArray ({ "--duration-seconds", juce::String (seconds, 2) });
+    if (m.family == "ace_step" || m.family == "stable_audio") a.addArray ({ "--seed", juce::String (seed) });
     a.addArray ({ "--log", "--out", out.getFullPathName() });
     return a;
 }
@@ -378,9 +385,13 @@ void StemJob::run()
     for (auto& be : order) { if (runOnce (be, in, outDir, err)) { ok = true; break; } if (threadShouldExit()) break; }
     in.deleteFile();
     if (! ok) { fail (err); return; }
+    { std::lock_guard<std::mutex> l (m); st.phase = L ("Creando el MIDI...", "Creating the MIDI..."); }
+    const auto midiFile = outDir.getChildFile (base + ".mid");
+    const bool midiOk = midi::midiFromStems (outDir, clipBpm, sigNum, sigDen, midiFile);
     std::lock_guard<std::mutex> l (m);
     for (auto* n : { "drums", "bass", "vocals", "other", "guitar", "piano" })
         if (auto f = outDir.getChildFile (juce::String (n) + ".wav"); f.existsAsFile()) st.stems.push_back ({ n, f });
+    if (midiOk) st.stems.push_back ({ "midi", midiFile });
     st.done = true; st.progress = 1.0f;
 }
 }
