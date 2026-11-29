@@ -14,7 +14,7 @@ Made for producers: it follows your DAW's tempo and time signature, works in bar
 
 ![Music by DSK](docs/screenshots/result.png)
 
-> **Status: first public build (v0.x).** Windows is the tested platform. macOS and Linux builds come from the CI and have **not** been tested on real machines yet.
+> **Status: v1.0.0.** Windows is the tested platform. The macOS and Linux builds pass the CI checks (pluginval, and `auval` on macOS) but have **not** been tested on real machines yet.
 
 ## Features
 

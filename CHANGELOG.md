@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+
 ### Added
 - First version: prompt-to-music generator running locally (VST3, AU, Standalone).
 - Full track or loop/phrase mode measured in bars; tempo and time signature from the DAW (plugin) or a selector (standalone).

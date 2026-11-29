@@ -14,7 +14,7 @@ Pensado para productores: sigue el tempo y el compás de tu DAW, trabaja en comp
 
 ![Music by DSK](docs/screenshots-es/result.png)
 
-> **Estado: primera versión pública (v0.x).** Windows es la plataforma probada. Las versiones de macOS y Linux salen del CI y **no** se han probado todavía en máquinas reales.
+> **Estado: v1.0.0.** Windows es la plataforma probada. Las versiones de macOS y Linux pasan las comprobaciones del CI (pluginval y, en macOS, `auval`) pero **no** se han probado todavía en máquinas reales.
 
 ## Características
 
