@@ -1,0 +1,437 @@
+#pragma once
+#include "Theme.h"
+#include "../core/Jobs.h"
+
+namespace gx::ui
+{
+// Modal-looking panel over the whole editor. Click outside (or the X) closes it.
+class Overlay : public juce::Component
+{
+public:
+    Overlay (int w, int h, juce::String t) : pw (w), ph (h), title (std::move (t))
+    {
+        closeBtn.setButtonText ("X");
+        closeBtn.getProperties().set ("small", true);
+        closeBtn.onClick = [this] { if (onClose) onClose(); };
+        addAndMakeVisible (closeBtn);
+    }
+    std::function<void()> onClose;
+    juce::Rectangle<int> panel() const { return getLocalBounds().withSizeKeepingCentre (pw, ph); }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colours::black.withAlpha (0.72f));
+        const auto p = panel().toFloat();
+        drawPanel (g, p, 10.0f);
+        g.setColour (col::text); g.setFont (techFont (18.0f));
+        g.drawText (title, (int) p.getX() + 20, (int) p.getY() + 12, (int) p.getWidth() - 80, 32, juce::Justification::centredLeft);
+    }
+    void resized() override { closeBtn.setBounds (panel().getRight() - 46, panel().getY() + 14, 30, 26); }
+    void mouseDown (const juce::MouseEvent& e) override { if (! panel().contains (e.getPosition()) && onClose) onClose(); }
+protected:
+    int pw, ph;
+    juce::String title;
+    juce::TextButton closeBtn;
+};
+
+// ------------------------------------------------------------------ prompt guide
+struct Chip { const char* es; const char* en; };
+inline const std::vector<std::pair<const char*, std::vector<const char*>>>& guideChips()
+{
+    static const std::vector<std::pair<const char*, std::vector<const char*>>> v = {
+        { "GENRE", { "ambient", "cinematic", "lo-fi hip hop", "synthwave", "deep house", "techno", "drum and bass", "jazz", "funk", "rock", "folk", "classical", "orchestral", "trap", "reggae", "pop", "chiptune", "trip hop" } },
+        { "MOOD", { "calm", "dark", "epic", "uplifting", "melancholic", "dreamy", "tense", "playful", "nostalgic", "aggressive", "romantic", "mysterious" } },
+        { "INSTRUMENTS", { "piano", "strings", "acoustic guitar", "electric guitar", "analog synth", "warm bass", "punchy drums", "brass", "flute", "choir pads", "Rhodes", "vibraphone", "arpeggios", "taiko drums" } },
+        { "PRODUCTION", { "warm", "dry", "wide stereo", "lo-fi", "punchy", "spacious reverb", "tape saturation", "clean", "vintage", "polished" } },
+    };
+    return v;
+}
+inline const std::vector<const char*>& guideExamples()
+{
+    static const std::vector<const char*> v = {
+        "Cinematic ambient piano and strings, slow, emotional, wide reverb, warm and intimate",
+        "Lo-fi hip hop beat, dusty vinyl, mellow Rhodes piano, soft drums, relaxed late night",
+        "Upbeat synthwave, pulsing analog bass, gated drums, shimmering arpeggios, 80s nostalgia",
+        "Epic orchestral trailer music, taiko drums, powerful brass, rising strings, heroic",
+        "Acoustic fingerstyle guitar, warm folk melody, gentle, intimate, natural room sound",
+        "Deep house groove, four-on-the-floor kick, rolling bassline, warm pads, club energy",
+        "Dark techno, driving rhythm, hypnotic sequence, industrial textures, minimal",
+        "Jazz trio, upright bass, brushed drums, piano comping, smoky late night mood",
+        "Cheerful chiptune, 8-bit square leads, bouncy bass, fast arpeggios, video game level",
+        "Tight punchy drum loop only, dry kit, no melody, no bass, solid groove",
+        "Funky slap bass line, tight groove, dry, no drums, plays under a chord progression",
+        "Ethereal pad drone, evolving texture, lush and slow, no drums, cinematic atmosphere",
+    };
+    return v;
+}
+
+class GuideDialog : public Overlay
+{
+public:
+    // insert (text, replace)
+    GuideDialog (std::function<void (const juce::String&, bool)> insert) : Overlay (940, 640, L ("GUIA DE PROMPTS", "PROMPT GUIDE")), ins (std::move (insert))
+    {
+        addAndMakeVisible (view);
+        view.setViewedComponent (&content, false);
+        for (auto& sec : guideChips())
+            for (auto* c : sec.second) addChip (c, false);
+        for (auto* e : guideExamples()) addChip (e, true);
+        view.setScrollBarsShown (true, false);
+    }
+    void resized() override { Overlay::resized(); view.setBounds (panel().reduced (20, 0).withTrimmedTop (54).withTrimmedBottom (14)); layoutContent(); }
+    void paint (juce::Graphics& g) override
+    {
+        Overlay::paint (g);
+        // section headers are painted by the content component
+    }
+private:
+    struct Content : public juce::Component
+    {
+        struct Head { juce::String text; int y; };
+        std::vector<Head> heads;
+        void paint (juce::Graphics& g) override { for (auto& h : heads) { g.setColour (col::accent); g.setFont (techFont (13.0f)); g.drawText (h.text, 0, h.y, getWidth(), 22, juce::Justification::centredLeft); } }
+    };
+
+    void addChip (const char* text, bool full)
+    {
+        auto b = std::make_unique<juce::TextButton> (juce::String::fromUTF8 (text));
+        b->getProperties().set ("small", true);
+        b->setColour (juce::TextButton::buttonColourId, full ? col::panelHi : col::panelLo);
+        const juce::String t = juce::String::fromUTF8 (text);
+        b->onClick = [this, t, full] { ins (t, full); };
+        content.addAndMakeVisible (*b);
+        chips.push_back ({ std::move (b), full });
+    }
+
+    void layoutContent()
+    {
+        const int W = juce::jmax (300, view.getMaximumVisibleWidth() - 4);
+        content.heads.clear();
+        int y = 0, secIdx = 0; size_t ci = 0;
+        auto flow = [&] (size_t count, bool full)
+        {
+            int x = 0, rowH = 30;
+            for (size_t k = 0; k < count; ++k, ++ci)
+            {
+                auto& b = *chips[ci].first;
+                const int w = full ? W : juce::jmin (W, juce::GlyphArrangement::getStringWidthInt (font (11.5f, true), b.getButtonText()) + 26);
+                if (! full && x + w > W) { x = 0; y += rowH + 6; }
+                if (full) { b.setBounds (0, y, W, rowH); y += rowH + 6; }
+                else { b.setBounds (x, y, w, rowH); x += w + 6; }
+            }
+            if (! full) y += rowH + 10;
+        };
+        for (auto& sec : guideChips())
+        {
+            content.heads.push_back ({ juce::String (sec.first), y }); y += 26;
+            flow (sec.second.size(), false); ++secIdx;
+        }
+        content.heads.push_back ({ L ("PROMPTS COMPLETOS (clic para usar)", "FULL EXAMPLES (click to use)"), y }); y += 26;
+        flow (guideExamples().size(), true);
+        content.heads.push_back ({ L ("CONSEJOS", "TIPS"), y + 6 }); y += 34;
+        tips = { L ("Describe estilo, ambiente, instrumentos y produccion; escribe en ingles para mejores resultados.", "Describe style, mood, instruments and production; English works best."),
+                 L ("No hace falta poner el BPM ni la tonalidad: se anaden solos desde los controles.", "No need to write the BPM or key: they are added from the controls."),
+                 L ("Para una linea de bajo o una bateria sueltas, pidelo asi: \"drums only, no melody\" o \"bass only\".", "For a lone bass line or drums, ask like: \"drums only, no melody\" or \"bass only\"."),
+                 L ("Usa el modo Loop con 2-8 compases para ideas rapidas; la pista completa tarda mas.", "Use Loop mode with 2-8 bars for fast ideas; full tracks take longer."),
+                 L ("Cambia la semilla (seed) para obtener otra version de la misma idea.", "Change the seed to get another take on the same idea.") };
+        for (auto& t : tips) { content.heads.push_back ({ juce::String ("- ") + t, y }); y += 22; }
+        content.setSize (W, y + 20);
+    }
+    std::function<void (const juce::String&, bool)> ins;
+    juce::Viewport view;
+    Content content;
+    std::vector<std::pair<std::unique_ptr<juce::TextButton>, bool>> chips;
+    juce::StringArray tips;
+};
+
+// ------------------------------------------------------------------ models
+class ModelDialog : public Overlay, private juce::Timer
+{
+public:
+    ModelDialog (Settings& s, std::function<Installer::State()> getState, std::function<bool()> busy,
+                 std::function<void (const juce::String&)> startInstall, std::function<void()> cancelInstall, std::function<void (const juce::String&)> use)
+        : Overlay (980, 660, L ("MODELOS DE IA", "AI MODELS")), settings (s), getState (std::move (getState)), isBusy (std::move (busy)),
+          install (std::move (startInstall)), cancel (std::move (cancelInstall)), useModel (std::move (use))
+    {
+        changeBtn.setButtonText (L ("Cambiar carpeta...", "Change folder..."));
+        changeBtn.onClick = [this] { chooseFolder(); };
+        addAndMakeVisible (changeBtn);
+        stopBtn.setButtonText (L ("Cancelar descarga", "Cancel download"));
+        stopBtn.onClick = [this] { cancel(); };
+        addChildComponent (stopBtn);
+        for (auto& m : catalog())
+        {
+            auto b = std::make_unique<juce::TextButton>();
+            const auto id = m.id;
+            b->onClick = [this, id] { if (isModelInstalled (settings, *findModel (id))) { useModel (id); } else install (id); };
+            addAndMakeVisible (*b);
+            btns.push_back (std::move (b));
+        }
+        startTimerHz (4);
+        refresh();
+    }
+
+    void resized() override
+    {
+        Overlay::resized();
+        const auto p = panel();
+        changeBtn.setBounds (p.getRight() - 190, p.getY() + 62, 170, 28);
+        stopBtn.setBounds (p.getRight() - 190, p.getBottom() - 46, 170, 28);
+        int y = p.getY() + 160;
+        for (auto& b : btns) { b->setBounds (p.getRight() - 214, y + 24, 194, 34); y += 88; }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        Overlay::paint (g);
+        const auto p = panel();
+        g.setFont (font (12.5f)); g.setColour (col::textDim);
+        juce::String reason; Settings::suggestedModelsDir (&reason);
+        const auto dir = settings.modelsDir();
+        g.setColour (col::text); g.setFont (font (13.0f, true));
+        g.drawText (L ("Carpeta de modelos: ", "Models folder: ") + dir.getFullPathName(), p.getX() + 20, p.getY() + 52, p.getWidth() - 230, 22, juce::Justification::centredLeft);
+        g.setColour (col::textDim); g.setFont (font (11.5f));
+        const double freeGB = (double) dir.getBytesFreeOnVolume() / 1073741824.0;
+        g.drawText (L ("Espacio libre: ", "Free space: ") + juce::String (freeGB, 1) + " GB   -   RAM: " + juce::String ((double) juce::SystemStats::getMemorySizeInMegabytes() / 1024.0, 1) + " GB   -   "
+                    + (isWorkerInstalled (settings) ? L ("Motor instalado", "Engine installed") : L ("Motor: se descarga con tu primer modelo (", "Engine: downloads with your first model (") + juce::String (workerSpec().size / 1048576) + " MB)"),
+                    p.getX() + 20, p.getY() + 74, p.getWidth() - 230, 20, juce::Justification::centredLeft);
+        if (reason.isNotEmpty()) { g.setColour (col::accent); g.drawText (reason, p.getX() + 20, p.getY() + 94, p.getWidth() - 40, 18, juce::Justification::centredLeft); }
+        g.setColour (col::textDim);
+        g.drawText (L ("Puedes cambiar la carpeta antes de descargar. Los modelos solo se descargan una vez y se comparten entre el plugin y el standalone.",
+                       "You can change the folder before downloading. Models download once and are shared between the plugin and the standalone."),
+                    p.getX() + 20, p.getY() + 116, p.getWidth() - 40, 18, juce::Justification::centredLeft);
+
+        const bool bigRam = juce::SystemStats::getMemorySizeInMegabytes() >= 14000;
+        int y = p.getY() + 160;
+        for (auto& m : catalog())
+        {
+            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 80.0f);
+            drawPanel (g, r, 7.0f, true);
+            const bool active = settings.activeModel() == m.id, inst = isModelInstalled (settings, m);
+            g.setColour (m.tier == "light" ? col::accent3 : col::accent);
+            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 12, 4.0f, 56.0f, 2.0f);
+            g.setColour (col::text); g.setFont (font (14.5f, true));
+            g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 8, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
+            const bool rec = (m.id == "magenta-small" && ! bigRam) || (m.id == "ace-turbo" && bigRam);
+            if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 8, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
+            g.setColour (col::textDim); g.setFont (font (11.5f));
+            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 28, (int) r.getWidth() - 260, 32, juce::Justification::topLeft, 2);
+            g.setColour (col::text.withAlpha (0.75f)); g.setFont (font (11.0f));
+            g.drawText (L ("Disco ", "Disk ") + juce::String (m.diskGB, 1) + " GB  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  GPU " + juce::String (m.vramGB, 0) + " GB VRAM (" + L ("o solo CPU, mas lento", "or CPU only, slower") + ")  |  ~"
+                         + juce::String (m.cpuSlowdown, 1) + "x " + L ("duracion en CPU", "duration on CPU") + "  |  " + (m.vocals ? L ("voz opcional", "optional vocals") : L ("solo instrumental", "instrumental only")) + "  |  " + m.licence,
+                         (int) r.getX() + 26, (int) r.getY() + 60, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
+            (void) inst; y += 88;
+        }
+        const auto st = getState();
+        if (isBusy() || st.failed)
+        {
+            const auto bar = juce::Rectangle<float> ((float) p.getX() + 20, (float) p.getBottom() - 42, (float) p.getWidth() - 230, 12.0f);
+            g.setColour (col::bgDeep); g.fillRoundedRectangle (bar, 6.0f);
+            g.setColour (col::accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) st.progress), 6.0f);
+            g.setColour (st.failed ? col::danger : col::text); g.setFont (font (12.0f));
+            g.drawFittedText (st.failed ? st.error : st.phase + "  " + juce::String (juce::roundToInt (st.progress * 100.0)) + " %", (int) bar.getX(), (int) bar.getBottom() + 4, (int) bar.getWidth(), 30, juce::Justification::topLeft, 2);
+        }
+    }
+private:
+    void timerCallback() override { refresh(); repaint(); }
+    void refresh()
+    {
+        const bool busy = isBusy();
+        for (size_t i = 0; i < btns.size(); ++i)
+        {
+            const auto& m = catalog()[i];
+            const bool inst = isModelInstalled (settings, m);
+            btns[i]->setButtonText (inst ? L ("Usar este modelo", "Use this model") : L ("Descargar ", "Download ") + juce::String (m.diskGB, 1) + " GB");
+            btns[i]->setEnabled (! busy);
+        }
+        stopBtn.setVisible (busy);
+        changeBtn.setEnabled (! busy);
+    }
+    void chooseFolder()
+    {
+        chooser = std::make_unique<juce::FileChooser> (L ("Carpeta para los modelos", "Folder for the models"), settings.modelsDir());
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f == juce::File()) return;
+            if (! isWritable (f)) { juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Music by DSK", L ("No se puede escribir en esa carpeta.", "That folder is not writable.")); return; }
+            settings.setModelsDir (f); refresh(); repaint();
+        });
+    }
+    Settings& settings;
+    std::function<Installer::State()> getState;
+    std::function<bool()> isBusy;
+    std::function<void (const juce::String&)> install, useModel;
+    std::function<void()> cancel;
+    juce::TextButton changeBtn, stopBtn;
+    std::vector<std::unique_ptr<juce::TextButton>> btns;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ------------------------------------------------------------------ advanced generation parameters
+class AdvancedDialog : public Overlay
+{
+public:
+    AdvancedDialog (GenParams& gp, std::function<void()> changed) : Overlay (860, 440, L ("PARAMETROS AVANZADOS", "ADVANCED PARAMETERS")), p (gp), onChange (std::move (changed))
+    {
+        addNum (L ("Pasos de difusion", "Diffusion steps"), 1, 8, 1, p.steps, L ("Mas pasos = mas calidad y mas tiempo (Turbo admite hasta 8).", "More steps = more quality and time (Turbo supports up to 8)."));
+        addNum (L ("Variaciones (takes)", "Variations (takes)"), 1, 4, 1, p.takes, L ("Genera varias versiones seguidas con semillas distintas.", "Renders several takes in a row with different seeds."));
+        addNum (L ("Creatividad (temperatura)", "Creativity (temperature)"), 0.1, 1.6, 0.01, p.lmTemp, L ("Mas alta = mas sorpresas, mas baja = mas predecible.", "Higher = more surprising, lower = more predictable."));
+        addNum (L ("Top-p", "Top-p"), 0.1, 1.0, 0.01, p.topP, L ("Recorta las opciones menos probables.", "Trims the least likely choices."));
+        addNum (L ("Top-k", "Top-k"), 0, 100, 1, p.topK, L ("0 = desactivado.", "0 = off."));
+        addNum (L ("Penalizacion de repeticion", "Repetition penalty"), 1.0, 1.5, 0.01, p.lmRep, L ("Evita que el modelo se repita.", "Stops the model from repeating itself."));
+        addNum (L ("Shift del sampler", "Sampler shift"), 1.0, 5.0, 0.1, p.shift, L ("Cambia el reparto del ruido entre pasos.", "Changes how noise is spread across steps."));
+        addNum (L ("Temperatura (Magenta)", "Temperature (Magenta)"), 0.2, 1.8, 0.01, p.temperature, L ("Solo modelos Magenta.", "Magenta models only."));
+        addNum (L ("Crossfade del loop (ms)", "Loop crossfade (ms)"), 0, 300, 1, p.crossfadeMs, L ("Longitud del empalme para que el loop no suene a corte.", "Length of the splice that hides the loop point."));
+        addCombo (L ("Sampler", "Sampler"), { "euler", "heun" }, p.sampler);
+        addCombo (L ("Idioma de la voz", "Vocal language"), { "en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh" }, p.language);
+        addCombo (L ("Computo", "Compute"), { "auto", "gpu", "cpu" }, p.backend);
+        addToggle (L ("Ajuste automatico al tempo", "Automatic tempo lock"), p.tempoLock, L ("Detecta el tempo real y lo estira a la rejilla del DAW.", "Detects the real tempo and stretches it onto the DAW grid."));
+        addToggle (L ("Loop sin cortes (crossfade)", "Seamless loop (crossfade)"), p.loop, L ("Solo en modo Loop.", "Loop mode only."));
+        negative.setMultiLine (false); negative.setText (p.negative, false);
+        negative.setTextToShowWhenEmpty (L ("Prompt negativo: lo que NO quieres (ej. vocals, noise)", "Negative prompt: what you do NOT want (e.g. vocals, noise)"), col::textDim);
+        negative.onTextChange = [this] { p.negative = negative.getText(); onChange(); };
+        addAndMakeVisible (negative);
+        seed.setText (p.seed >= 0 ? juce::String (p.seed) : juce::String(), false);
+        seed.setInputRestrictions (9, "0123456789");
+        seed.setTextToShowWhenEmpty (L ("Semilla (vacio = aleatoria)", "Seed (empty = random)"), col::textDim);
+        seed.onTextChange = [this] { p.seed = seed.getText().isEmpty() ? -1 : seed.getText().getIntValue(); onChange(); };
+        addAndMakeVisible (seed);
+    }
+    void resized() override
+    {
+        Overlay::resized();
+        auto r = panel().reduced (24, 0).withTrimmedTop (56).withTrimmedBottom (16);
+        const int colW = r.getWidth() / 2 - 10;
+        int i = 0;
+        for (auto& row : rows)
+        {
+            const int cx = r.getX() + (i % 2) * (colW + 20), cy = r.getY() + (i / 2) * 40;
+            row.label->setBounds (cx, cy, 190, 28);
+            row.comp->setBounds (cx + 190, cy, colW - 190, 28);
+            ++i;
+        }
+        const int y = r.getY() + ((i + 1) / 2) * 40 + 6;
+        seed.setBounds (r.getX(), y, colW, 28);
+        negative.setBounds (r.getX() + colW + 20, y, colW, 28);
+    }
+private:
+    struct Row { std::unique_ptr<juce::Label> label; std::unique_ptr<juce::Component> comp; };
+    void addLabel (Row& r, const juce::String& t, const juce::String& tip)
+    {
+        r.label = std::make_unique<juce::Label> (juce::String(), t);
+        r.label->setTooltip (tip); r.label->setFont (font (12.5f));
+        addAndMakeVisible (*r.label);
+    }
+    template <typename T> void addNum (const juce::String& name, double lo, double hi, double step, T& ref, const juce::String& tip)
+    {
+        Row r; addLabel (r, name, tip);
+        auto s = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+        s->setRange (lo, hi, step); s->setValue ((double) ref, juce::dontSendNotification); s->setTooltip (tip);
+        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
+        s->onValueChange = [this, sp = s.get(), &ref] { ref = (T) sp->getValue(); onChange(); };
+        addAndMakeVisible (*s); r.comp = std::move (s); rows.push_back (std::move (r));
+    }
+    void addCombo (const juce::String& name, juce::StringArray items, juce::String& ref)
+    {
+        Row r; addLabel (r, name, {});
+        auto c = std::make_unique<juce::ComboBox>();
+        c->addItemList (items, 1);
+        c->setText (ref, juce::dontSendNotification);
+        c->onChange = [this, cp = c.get(), &ref] { ref = cp->getText(); onChange(); };
+        addAndMakeVisible (*c); r.comp = std::move (c); rows.push_back (std::move (r));
+    }
+    void addToggle (const juce::String& name, bool& ref, const juce::String& tip)
+    {
+        Row r; addLabel (r, name, tip);
+        auto t = std::make_unique<juce::ToggleButton>();
+        t->setToggleState (ref, juce::dontSendNotification); t->setTooltip (tip);
+        t->onClick = [this, tp = t.get(), &ref] { ref = tp->getToggleState(); onChange(); };
+        addAndMakeVisible (*t); r.comp = std::move (t); rows.push_back (std::move (r));
+    }
+    GenParams& p;
+    std::function<void()> onChange;
+    std::vector<Row> rows;
+    juce::TextEditor seed, negative;
+};
+
+// ------------------------------------------------------------------ settings + credits
+class SettingsDialog : public Overlay
+{
+public:
+    SettingsDialog (Settings& s, std::function<void()> languageChanged, std::function<void()> openModels)
+        : Overlay (820, 560, L ("AJUSTES Y CREDITOS", "SETTINGS AND CREDITS")), settings (s), langChanged (std::move (languageChanged))
+    {
+        lang.addItem ("Espanol", 1); lang.addItem ("English", 2);
+        lang.setSelectedId (settings.english() ? 2 : 1, juce::dontSendNotification);
+        lang.onChange = [this] { settings.setEnglish (lang.getSelectedId() == 2); if (langChanged) langChanged(); };
+        addAndMakeVisible (lang);
+        backend.addItem (L ("Automatico (GPU y, si falla, CPU)", "Automatic (GPU, falls back to CPU)"), 1);
+        backend.addItem (L ("Solo GPU", "GPU only"), 2);
+        backend.addItem (L ("Solo CPU", "CPU only"), 3);
+        const auto b = settings.backendPref();
+        backend.setSelectedId (b == "gpu" ? 2 : b == "cpu" ? 3 : 1, juce::dontSendNotification);
+        backend.onChange = [this]
+        {
+            const int id = backend.getSelectedId();
+            settings.setBackendPref (id == 2 ? "gpu" : id == 3 ? "cpu" : "auto");
+            for (auto& m : catalog()) settings.setGpuFailed (m.id, false);
+        };
+        addAndMakeVisible (backend);
+        models.setButtonText (L ("Modelos y carpeta de descarga...", "Models and download folder..."));
+        models.onClick = [openModels] { openModels(); };
+        addAndMakeVisible (models);
+        outBtn.setButtonText (L ("Carpeta de resultados...", "Results folder..."));
+        outBtn.onClick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> (L ("Carpeta de resultados", "Results folder"), settings.outputDir());
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) { settings.setOutputDir (fc.getResult()); repaint(); } });
+        };
+        addAndMakeVisible (outBtn);
+        openOut.setButtonText (L ("Abrir carpeta de resultados", "Open results folder"));
+        openOut.onClick = [this] { settings.outputDir().createDirectory(); settings.outputDir().revealToUser(); };
+        addAndMakeVisible (openOut);
+    }
+    void resized() override
+    {
+        Overlay::resized();
+        const auto p = panel();
+        lang.setBounds (p.getX() + 200, p.getY() + 60, 220, 28);
+        backend.setBounds (p.getX() + 200, p.getY() + 100, 320, 28);
+        models.setBounds (p.getX() + 200, p.getY() + 140, 320, 30);
+        outBtn.setBounds (p.getX() + 200, p.getY() + 180, 200, 30);
+        openOut.setBounds (p.getX() + 410, p.getY() + 180, 210, 30);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        Overlay::paint (g);
+        const auto p = panel();
+        g.setColour (col::text); g.setFont (font (13.0f, true));
+        g.drawText (L ("Idioma", "Language"), p.getX() + 24, p.getY() + 60, 170, 28, juce::Justification::centredLeft);
+        g.drawText (L ("Computo", "Compute"), p.getX() + 24, p.getY() + 100, 170, 28, juce::Justification::centredLeft);
+        g.drawText (L ("Modelos", "Models"), p.getX() + 24, p.getY() + 140, 170, 30, juce::Justification::centredLeft);
+        g.drawText (L ("Resultados", "Results"), p.getX() + 24, p.getY() + 180, 170, 30, juce::Justification::centredLeft);
+        g.setColour (col::textDim); g.setFont (font (11.5f));
+        g.drawText (settings.outputDir().getFullPathName(), p.getX() + 200, p.getY() + 214, p.getWidth() - 220, 18, juce::Justification::centredLeft);
+        g.setColour (col::accent); g.setFont (techFont (13.0f));
+        g.drawText (L ("CREDITOS Y LICENCIAS", "CREDITS AND LICENCES"), p.getX() + 24, p.getY() + 250, 400, 22, juce::Justification::centredLeft);
+        g.setColour (col::textDim); g.setFont (font (11.5f));
+        g.drawFittedText (
+            juce::String ("Music by DSK ") + MUSIC_VERSION + " - GPLv3 - DSK Music (dskmusic.com)\n"
+            "Engine: audio.cpp by ShugoAI LLC (Apache-2.0) - https://github.com/0xShug0/audio.cpp\n"
+            "ACE-Step 1.5 (MIT) - ACE Studio / StepFun - https://github.com/ace-step/ACE-Step-1.5\n"
+            "Magenta RealTime 2 (CC-BY-4.0) - Google Magenta. Weights converted to GGUF by the audio.cpp project; attribution required.\n"
+            "JUCE 8 (GPLv3) - Orbitron font (SIL OFL 1.1)\n\n"
+            + L ("La musica generada es tuya. Revisa la licencia de cada modelo si vas a publicarla comercialmente:\n"
+                 "los modelos se descargan de Hugging Face y cada uno mantiene su propia licencia.",
+                 "The music you generate is yours. Check each model's licence before commercial release:\n"
+                 "models are downloaded from Hugging Face and each keeps its own licence."),
+            p.getX() + 24, p.getY() + 278, p.getWidth() - 48, 250, juce::Justification::topLeft, 14);
+    }
+private:
+    Settings& settings;
+    std::function<void()> langChanged;
+    juce::ComboBox lang, backend;
+    juce::TextButton models, outBtn, openOut;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+}

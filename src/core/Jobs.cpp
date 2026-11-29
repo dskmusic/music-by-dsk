@@ -1,0 +1,267 @@
+#include "Jobs.h"
+#include "Dsp.h"
+#include <juce_cryptography/juce_cryptography.h>
+
+namespace gx
+{
+// ============================ Installer ============================
+void Installer::set (const State& s)
+{
+    { std::lock_guard<std::mutex> l (m); st = s; }
+}
+
+static juce::String curlPath()
+{
+#if JUCE_WINDOWS
+    const auto sys = juce::File::getSpecialLocation (juce::File::windowsSystemDirectory).getChildFile ("curl.exe");
+    return sys.existsAsFile() ? sys.getFullPathName() : juce::String ("curl");
+#else
+    return "curl";
+#endif
+}
+
+static juce::String sha256Of (const juce::File& f)
+{
+    juce::FileInputStream in (f);
+    return in.openedOk() ? juce::SHA256 (in).toHexString() : juce::String();
+}
+
+bool Installer::fetch (const Item& it, double base, double span)
+{
+    auto fail = [this] (const juce::String& e) { State s; s.failed = true; s.done = true; s.error = e; set (s); return false; };
+    it.dest.getParentDirectory().createDirectory();
+    if (it.dest.existsAsFile() && (it.size == 0 || it.dest.getSize() == it.size)) return true;
+
+    const auto part = it.dest.withFileExtension (it.dest.getFileExtension() + ".part");
+    if (! (it.size > 0 && part.existsAsFile() && part.getSize() == it.size))
+    {
+        juce::ChildProcess cp;
+        if (! cp.start (juce::StringArray { curlPath(), "-L", "--fail", "--retry", "5", "--retry-delay", "2", "-C", "-", "-sS", "-o", part.getFullPathName(), it.url }, 0))
+            return fail (L ("No se pudo ejecutar curl (viene con Windows 10+, macOS y Linux).", "Could not run curl (it ships with Windows 10+, macOS and Linux)."));
+        while (cp.isRunning())
+        {
+            if (threadShouldExit()) { cp.kill(); return fail (L ("Cancelado.", "Cancelled.")); }
+            const double done = part.existsAsFile() ? (double) part.getSize() : 0.0;
+            State s; s.phase = it.label; s.progress = base + span * (it.size > 0 ? juce::jmin (1.0, done / (double) it.size) : 0.0) * 0.97;
+            set (s);
+            wait (300);
+        }
+        if (cp.getExitCode() != 0 && ! (it.size > 0 && part.existsAsFile() && part.getSize() == it.size))
+            return fail (L ("Fallo la descarga (", "Download failed (") + juce::String ((int) cp.getExitCode()) + L("). Comprueba la conexion y vuelve a pulsar Descargar: se reanuda.", "). Check your connection and press Download again: it resumes."));
+    }
+    if (it.size > 0 && part.getSize() != it.size) return fail (L ("Tamano incorrecto tras la descarga.", "Wrong size after download."));
+
+    { State s; s.phase = L ("Verificando ", "Verifying ") + it.label; s.progress = base + span * 0.98; set (s); }
+    if (it.sha.isNotEmpty() && ! sha256Of (part).equalsIgnoreCase (it.sha))
+    {
+        part.deleteFile();
+        return fail (L ("La suma SHA256 no coincide: archivo corrupto, descargalo de nuevo.", "SHA256 mismatch: corrupt file, download again."));
+    }
+    it.dest.deleteFile();
+    if (! part.moveFileTo (it.dest)) return fail (L ("No se pudo guardar el archivo (permisos o disco lleno).", "Could not save the file (permissions or disk full)."));
+    return true;
+}
+
+void Installer::run()
+{
+    const auto root = settings.modelsDir();
+    if (! isWritable (root)) { State s; s.failed = s.done = true; s.error = L ("No se puede escribir en la carpeta de modelos: ", "Cannot write to the models folder: ") + root.getFullPathName(); set (s); return; }
+    const auto* spec = findModel (model);
+    const auto w = workerSpec();
+    std::vector<Item> items;
+    if (! isWorkerInstalled (settings))
+        items.push_back ({ w.label, w.url, w.sha256, w.size, root.getChildFile ("worker").getChildFile ("worker-archive." + w.archive), true });
+    if (spec != nullptr)
+        for (auto& f : spec->files)
+            items.push_back ({ juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs), f.url, f.sha256, f.size, modelFolder (settings, *spec).getChildFile (f.rel), false });
+
+    juce::int64 total = 0; for (auto& i : items) total += juce::jmax<juce::int64> (1, i.size);
+    juce::int64 acc = 0;
+    for (auto& it : items)
+    {
+        const double base = (double) acc / (double) total, span = (double) juce::jmax<juce::int64> (1, it.size) / (double) total;
+        if (! fetch (it, base, span)) return;
+        acc += juce::jmax<juce::int64> (1, it.size);
+        if (it.unpack)
+        {
+            State s; s.phase = L ("Instalando el motor...", "Installing the engine..."); s.progress = base + span; set (s);
+            const auto dir = it.dest.getParentDirectory();
+            if (it.dest.hasFileExtension ("zip"))
+            {
+                juce::ZipFile z (it.dest);
+                if (! z.uncompressTo (dir, true).wasOk()) { State e; e.failed = e.done = true; e.error = L ("No se pudo descomprimir el motor.", "Could not unpack the engine."); set (e); return; }
+            }
+            else
+            {
+                juce::ChildProcess tar;
+                if (! tar.start (juce::StringArray { "tar", "-xzf", it.dest.getFullPathName(), "-C", dir.getFullPathName() }, 0) || ! tar.waitForProcessToFinish (120000) || tar.getExitCode() != 0)
+                { State e; e.failed = e.done = true; e.error = L ("No se pudo descomprimir el motor (tar).", "Could not unpack the engine (tar)."); set (e); return; }
+            }
+            it.dest.deleteFile();
+            workerExe (settings).setExecutePermission (true);
+        }
+    }
+    State s; s.done = true; s.progress = 1.0; s.phase = L ("Listo", "Done"); set (s);
+}
+
+// ============================ Generator ============================
+double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
+{
+    dsp::FitOptions o; o.targetBpm = p.bpm; o.num = p.num; o.den = p.den; o.bars = p.bars; o.loop = p.loop; o.tempoLock = p.tempoLock; o.crossfadeMs = p.crossfadeMs;
+    const double need = dsp::requestSeconds (o);
+    return juce::jlimit (m.family == "ace_step" ? 10.0 : 4.0, (double) m.maxSeconds, need);   // ACE-Step refuses very short clips; the extra is trimmed away
+}
+
+static juce::String clean (juce::String s) { return s.replaceCharacters ("\r\n", "  ").trim(); }
+
+juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out)
+{
+    juce::StringArray a { "--task", "gen", "--family", m.family, "--model", modelPath.getFullPathName(), "--backend", backend };
+    const juce::String bpmTxt = juce::String (juce::roundToInt (p.bpm)) + " BPM";
+    juce::String caption = clean (p.prompt);
+    if (caption.isEmpty()) caption = "instrumental music";
+    auto ro = [&a] (const juce::String& k, const juce::String& v) { a.add ("--request-option"); a.add (k + "=" + v); };
+
+    if (m.family == "ace_step")
+    {
+        caption << ", " << bpmTxt << ", " << p.num << "/" << p.den;
+        if (p.key.isNotEmpty()) caption << ", " << p.key;
+        if (! p.vocals) caption << ", instrumental";
+        a.addArray ({ "--task-route", "text2music", "--text", caption,
+                      "--lyrics", p.vocals ? p.lyrics.trim() : juce::String ("[Instrumental]"),
+                      "--num-inference-steps", juce::String (p.steps) });
+        if (p.vocals) { a.add ("--language"); a.add (p.language); }
+        ro ("bpm", juce::String (juce::roundToInt (p.bpm)));
+        ro ("timesignature", juce::String (p.num));
+        if (p.key.isNotEmpty()) ro ("keyscale", p.key);
+        ro ("use_cot_caption", "false");
+        ro ("lm_temperature", juce::String (p.lmTemp, 3));
+        ro ("lm_top_p", juce::String (p.topP, 3));
+        ro ("lm_top_k", juce::String (p.topK));
+        ro ("lm_repetition_penalty", juce::String (p.lmRep, 3));
+        ro ("sampler_mode", p.sampler);
+        ro ("shift", juce::String (p.shift, 3));
+        if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
+    }
+    else   // magenta_realtime_2: text style prompt, instrumental only
+    {
+        a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()),
+                      "--temperature", juce::String (p.temperature, 3), "--top-p", juce::String (p.topP, 3), "--top-k", juce::String (juce::jmax (1, p.topK > 0 ? p.topK : 40)) });
+        ro ("duration_sec", juce::String (seconds, 2));
+    }
+    if (m.family == "ace_step") a.addArray ({ "--duration-seconds", juce::String (seconds, 2) });
+    a.addArray ({ "--seed", juce::String (seed), "--log", "--out", out.getFullPathName() });
+    return a;
+}
+
+float Generator::progress() const
+{
+    std::lock_guard<std::mutex> l (m);
+    const double t = juce::Time::getMillisecondCounterHiRes() * 0.001 - phaseStart;
+    const double tau = juce::jmax (2.0, estTotal * (hasMarkers ? 0.10 : 0.45));
+    return (float) (floor_ + (ceil_ - floor_) * (1.0 - std::exp (-t / tau)));
+}
+
+bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bool& oom)
+{
+    oom = false;
+    const auto* spec = findModel (params.modelId);
+    if (spec == nullptr) { r.error = "unknown model"; return false; }
+    const auto tmp = settings.dataDir().getChildFile ("tmp");
+    tmp.createDirectory();
+    const auto out = tmp.getChildFile ("gen-" + juce::String (juce::Time::currentTimeMillis()) + ".wav");
+    const double secs = requestedSeconds (*spec, params);
+    estTotal = juce::jmax (8.0, spec->cpuSlowdown * secs * (backend == "cpu" ? 1.0 : 0.5));
+
+    juce::ChildProcess cp;
+    const auto exe = workerExe (settings);
+    auto args = buildArgs (*spec, params, modelPathArg (settings, *spec), backend, secs, seed, out);
+    args.insert (0, exe.getFullPathName());
+    {
+        std::lock_guard<std::mutex> l (m);
+        phaseText = L ("Leyendo tu prompt...", "Reading your prompt...");
+        floor_ = 0.0f; ceil_ = spec->family == "ace_step" ? 0.2f : 0.9f; phaseStart = juce::Time::getMillisecondCounterHiRes() * 0.001; hasMarkers = false;
+    }
+    if (! cp.start (args, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) { r.error = L ("No se pudo lanzar el motor.", "Could not launch the engine."); return false; }
+
+    juce::String acc, tail;
+    auto mark = [this] (float fl, float ce, const juce::String& txt)
+    {
+        std::lock_guard<std::mutex> l (m);
+        floor_ = fl; ceil_ = ce; phaseText = txt; hasMarkers = true; phaseStart = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    };
+    char buf[4096];
+    for (;;)
+    {
+        if (threadShouldExit()) { cp.kill(); r.cancelled = true; r.error = L ("Cancelado.", "Cancelled."); return false; }
+        const int n = cp.readProcessOutput (buf, (int) sizeof (buf) - 1);
+        if (n > 0)
+        {
+            acc += juce::String::fromUTF8 (buf, n);
+            for (int nl = acc.indexOfChar ('\n'); nl >= 0; nl = acc.indexOfChar ('\n'))
+            {
+                const auto line = acc.substring (0, nl); acc = acc.substring (nl + 1);
+                tail = (tail + line + "\n").getLastCharacters (1800);
+                if (line.contains ("planner.cot.phase_ms"))       mark (0.12f, 0.36f, L ("Pensando la estructura y el estilo...", "Thinking about structure and style..."));
+                else if (line.contains ("planner.total_ms"))      mark (0.38f, 0.44f, L ("Escribiendo las partes...", "Writing the parts..."));
+                else if (line.contains ("pre_dit.total_ms"))      mark (0.44f, 0.72f, L ("Componiendo el audio...", "Composing the audio..."));
+                else if (line.contains ("diffusion.total_ms"))    mark (0.72f, 0.97f, L ("Renderizando sonido estereo...", "Rendering stereo sound..."));
+                else if (line.contains ("vae.decode.total_ms"))   mark (0.97f, 0.995f, L ("Ultimos retoques...", "Final touches..."));
+            }
+        }
+        else if (! cp.isRunning()) break;
+        else wait (40);
+    }
+    const auto code = (int) cp.getExitCode();
+    if (code != 0 || ! out.existsAsFile())
+    {
+        oom = tail.containsIgnoreCase ("OutOfDeviceMemory") || tail.containsIgnoreCase ("failed to allocate") || tail.containsIgnoreCase ("out of memory");
+        r.error = tail.trim().isNotEmpty() ? tail.trim().getLastCharacters (500) : L ("El motor termino con error.", "The engine exited with an error.");
+        return false;
+    }
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (out));
+    if (rd == nullptr) { r.error = L ("No se pudo leer el audio generado.", "Could not read the generated audio."); return false; }
+    r.raw.setSize ((int) juce::jmax<unsigned> (1, rd->numChannels), (int) rd->lengthInSamples);
+    rd->read (&r.raw, 0, (int) rd->lengthInSamples, 0, true, true);
+    r.sampleRate = rd->sampleRate; r.seconds = (double) rd->lengthInSamples / rd->sampleRate; r.backendUsed = backend; r.seed = seed;
+    rd.reset();
+    out.deleteFile();
+    return true;
+}
+
+void Generator::run()
+{
+    const auto* spec = findModel (params.modelId);
+    const int seed = params.seed >= 0 ? params.seed : juce::Random::getSystemRandom().nextInt (1000000);
+    const auto pref = params.backend;
+    juce::StringArray order;
+    if (pref == "cpu" || (pref == "auto" && spec != nullptr && settings.gpuFailed (spec->id))) order.add ("cpu");
+    else { order.add (defaultBackend()); order.add ("cpu"); }
+
+    GenResult r;
+    for (int i = 0; i < order.size(); ++i)
+    {
+        bool oom = false;
+        if (runOnce (order[i], seed, r, oom))
+        {
+            { std::lock_guard<std::mutex> l (m); phaseText = L ("Ajustando al tempo y los compases...", "Fitting to your tempo and bars..."); floor_ = ceil_ = 0.995f; }
+            dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;
+            o.loop = params.loop; o.tempoLock = params.tempoLock; o.crossfadeMs = params.crossfadeMs;
+            auto fr = dsp::fitToGrid (r.raw, r.sampleRate, o);
+            r.fitted = std::move (fr.audio); r.detectedBpm = fr.detectedBpm; r.stretch = fr.stretchRatio;
+            r.ok = true; break;
+        }
+        if (r.cancelled || threadShouldExit()) break;
+        if (i + 1 < order.size())
+        {
+            if (pref == "auto" && spec != nullptr) settings.setGpuFailed (spec->id, true);
+            std::lock_guard<std::mutex> l (m);
+            phaseText = oom ? L ("La GPU no tiene memoria suficiente: usando la CPU...", "Not enough GPU memory: switching to the CPU...")
+                            : L ("La GPU no esta disponible: usando la CPU...", "GPU unavailable: switching to the CPU...");
+        }
+    }
+    res = std::move (r);
+    juce::MessageManager::callAsync ([cb = onFinished] { if (cb) cb(); });
+}
+}
