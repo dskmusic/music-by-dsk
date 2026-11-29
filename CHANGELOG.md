@@ -10,4 +10,9 @@
 - Advanced parameters (steps, seed, variations, temperature, top-p/top-k, repetition, sampler, shift, negative prompt, language, compute backend, tempo lock, loop crossfade).
 - Prompt guide with building blocks and full examples.
 - Results beat-locked to the DAW transport, stored in the project, draggable as WAV into the DAW.
-- English / Español interface.
+- English / Español interface, built-in Help page, maximisable Standalone window.
+- Layer mode (ACE-Step `lego`): a new line (bass, drums, guitar...) of the same length and tempo as the current clip. Experimental.
+- Stem separation (HTDemucs 6 stems, optional 41 MB model) with draggable stems, and a beta MIDI export of the bass and drums.
+- My prompts (save, load, edit, delete with confirmation), Restore defaults, space bar play/pause, click the waveform to play from there.
+- Tempo lock rebuilt on spectral flux with a wider window (models drift 6-17 % from the asked tempo); ACE-Step now gets BPM, key and time signature together and follows the BPM exactly.
+- Generations and downloads keep running if the plugin window is closed; Cancel really stops the engine.

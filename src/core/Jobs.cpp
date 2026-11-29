@@ -107,6 +107,7 @@ void Installer::run()
 // ============================ Generator ============================
 double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
 {
+    if (p.route == "lego" && p.source != nullptr) return (double) p.source->getNumSamples() / p.sourceRate;   // a layer is exactly as long as its clip
     dsp::FitOptions o; o.targetBpm = p.bpm; o.num = p.num; o.den = p.den; o.bars = p.bars; o.loop = p.loop; o.tempoLock = p.tempoLock; o.crossfadeMs = p.crossfadeMs;
     const double need = dsp::requestSeconds (o);
     return juce::jlimit (m.family == "ace_step" ? 10.0 : 4.0, (double) m.maxSeconds, need);   // ACE-Step refuses very short clips; the extra is trimmed away
@@ -123,7 +124,7 @@ static juce::String autoKey (int seed)
 
 static juce::String clean (juce::String s) { return s.replaceCharacters ("\r\n", "  ").trim(); }
 
-juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out)
+juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out, const juce::File& sourceWav)
 {
     juce::StringArray a { "--task", "gen", "--family", m.family, "--model", modelPath.getFullPathName(), "--backend", backend };
     const juce::String bpmTxt = juce::String (juce::roundToInt (p.bpm)) + " BPM";
@@ -136,10 +137,11 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         const juce::String key = p.key.isNotEmpty() ? p.key : autoKey (seed);
         caption << ", " << bpmTxt << ", " << p.num << "/" << p.den << ", " << key;
         if (! p.vocals) caption << ", instrumental";
-        a.addArray ({ "--task-route", "text2music", "--text", caption,
+        a.addArray ({ "--task-route", p.route, "--text", caption,
                       "--lyrics", p.vocals ? p.lyrics.trim() : juce::String ("[Instrumental]"),
                       "--num-inference-steps", juce::String (p.steps) });
         if (p.vocals) { a.add ("--language"); a.add (p.language); }
+        if (p.route == "lego" && sourceWav != juce::File()) { a.add ("--audio"); a.add (sourceWav.getFullPathName()); ro ("track_name", p.trackName); }
         ro ("bpm", juce::String (juce::roundToInt (p.bpm)));
         ro ("timesignature", juce::String (p.num));
         ro ("keyscale", key);
@@ -203,13 +205,23 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     tmp.createDirectory();
     const auto out = tmp.getChildFile ("gen-" + juce::String (juce::Time::currentTimeMillis()) + ".wav");
     const double secs = requestedSeconds (*spec, params);
+    juce::File srcWav;
+    if (params.route == "lego" && params.source != nullptr)
+    {
+        srcWav = tmp.getChildFile ("gen-src-" + juce::String (juce::Time::currentTimeMillis()) + ".wav");
+        std::unique_ptr<juce::OutputStream> os = srcWav.createOutputStream();
+        juce::WavAudioFormat w;
+        auto wr = os != nullptr ? w.createWriterFor (os, juce::AudioFormatWriterOptions {}.withSampleRate (params.sourceRate).withNumChannels (params.source->getNumChannels()).withBitsPerSample (16)) : nullptr;
+        if (wr == nullptr || ! wr->writeFromAudioSampleBuffer (*params.source, 0, params.source->getNumSamples())) { r.error = L ("No se pudo preparar el clip de origen.", "Could not prepare the source clip."); return false; }
+    }
+    struct Cleanup { juce::File f; ~Cleanup() { if (f != juce::File()) f.deleteFile(); } } cleanup { srcWav };
     estTotal = 6.0 + (backend == "cpu" ? spec->cpuSlowdown : spec->gpuSlowdown) * secs;
     const double expectedChunks = secs * 6.25;   // Magenta decodes one 160 ms chunk at a time and logs each one
     int chunks = 0;
 
     juce::ChildProcess cp;
     const auto exe = workerExe (settings);
-    auto args = buildArgs (*spec, params, modelPathArg (settings, *spec), backend, secs, seed, out);
+    auto args = buildArgs (*spec, params, modelPathArg (settings, *spec), backend, secs, seed, out, srcWav);
     args.insert (0, exe.getFullPathName());
     {
         std::lock_guard<std::mutex> l (m);
@@ -291,7 +303,7 @@ void Generator::run()
         {
             { std::lock_guard<std::mutex> l (m); phaseText = L ("Ajustando al tempo y los compases...", "Fitting to your tempo and bars..."); floor_ = ceil_ = 0.995f; }
             dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;
-            o.loop = params.loop; o.tempoLock = params.tempoLock; o.crossfadeMs = params.crossfadeMs;
+            o.loop = params.loop; o.tempoLock = params.tempoLock && params.route != "lego"; o.crossfadeMs = params.crossfadeMs;
             auto fr = dsp::fitToGrid (r.raw, r.sampleRate, o);
             r.fitted = std::move (fr.audio); r.detectedBpm = fr.detectedBpm; r.stretch = fr.stretchRatio;
             r.ok = true; break;

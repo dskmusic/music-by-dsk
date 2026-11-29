@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "core/Jobs.h"
+#include "core/Midi.h"
 #include "ui/Theme.h"
 #include "ui/Stage.h"
 #include "ui/Dialogs.h"
@@ -89,11 +90,11 @@ private:
     juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, fullBtn, loopBtn, layerBtn;
     // timing card
     juce::Slider barsSlider, bpmSlider, gainSlider, offsetSlider;
-    juce::ComboBox sigBox, keyBox;
+    juce::ComboBox sigBox, keyBox, trackBox;
     juce::ToggleButton syncToggle, loopToggle, vocalsToggle;
     juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, midiBtn, stemsBtn;
     std::array<juce::TextButton, 4> takeBtns;
-    std::array<StemChip, 6> stemChips;
+    std::array<StemChip, 7> stemChips;   // 6 stems + the MIDI file
     juce::Rectangle<int> cardStems;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmAtt, gainAtt, offsetAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, loopAtt;
@@ -102,7 +103,7 @@ private:
     int tick = 0, barsLoop = 4, barsFull = 32;
     double genStart = 0.0;
     juce::String pendingModel;
-    bool lastFailed = false;
+    bool lastFailed = false, layerMode = false;
     bool generating = false, dirty = false, loadingUi = false;
     LinkArea logoLink;
     bool logoHover = false;

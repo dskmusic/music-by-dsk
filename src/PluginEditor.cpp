@@ -35,13 +35,13 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (root);
     for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &fullBtn, &loopBtn, &layerBtn,
-                                                              &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &syncToggle, &loopToggle, &vocalsToggle,
+                                                              &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &trackBox, &syncToggle, &loopToggle, &vocalsToggle,
                                                               &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
     {
-        const char* names[] = { "drums", "bass", "vocals", "other", "guitar", "piano" };
-        const juce::Colour cols[] = { col::accent, col::accent3, col::accent2, juce::Colour (0xff9fb7c9), juce::Colour (0xffffcf6e), juce::Colour (0xff4fe3c1) };
+        const char* names[] = { "drums", "bass", "vocals", "other", "guitar", "piano", "midi" };
+        const juce::Colour cols[] = { col::accent, col::accent3, col::accent2, juce::Colour (0xff9fb7c9), juce::Colour (0xffffcf6e), juce::Colour (0xff4fe3c1), juce::Colour (0xffffffff) };
         for (size_t i = 0; i < stemChips.size(); ++i) { stemChips[i].name = names[i]; stemChips[i].colour = cols[i]; root.addAndMakeVisible (stemChips[i]); }
     }
     root.addChildComponent (toastLabel);
@@ -58,9 +58,39 @@ MusicEditor::MusicEditor (MusicProcessor& p)
 
     fullBtn.setClickingTogglesState (true); loopBtn.setClickingTogglesState (true);
     fullBtn.setRadioGroupId (11); loopBtn.setRadioGroupId (11);
-    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) setMode (false); };
-    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) setMode (true); };
-    layerBtn.setEnabled (false); midiBtn.setEnabled (false);
+    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) { layerMode = false; setMode (false); } };
+    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) { layerMode = false; setMode (true); } };
+    midiBtn.onClick = [this]
+    {
+        auto clip = proc.getClip();
+        if (clip == nullptr || proc.stemsOf != clip || proc.stems.empty()) { toast (L ("Primero separa los stems del clip.", "Separate the clip's stems first.")); return; }
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        auto load = [&] (const juce::String& n, juce::AudioBuffer<float>& b, double& sr)
+        {
+            for (auto& pr : proc.stems)
+                if (pr.first == n)
+                {
+                    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (pr.second));
+                    if (rd == nullptr) return false;
+                    b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); sr = rd->sampleRate; return true;
+                }
+            return false;
+        };
+        juce::AudioBuffer<float> bb, dd; double sb = 44100.0, sd = 44100.0;
+        std::vector<midi::Note> bass, drums;
+        if (load ("bass", bb, sb)) bass = midi::bassLine (bb, sb, clip->bpm);
+        if (load ("drums", dd, sd)) drums = midi::drumHits (dd, sd, clip->bpm);
+        if (bass.empty() && drums.empty()) { toast (L ("No se han encontrado notas en el bajo ni en la bateria.", "No notes were found in the bass or drums.")); return; }
+        const auto dir = proc.stems.front().second.getParentDirectory();
+        const auto f = dir.getChildFile (dir.getFileName().replace ("-stems", "") + ".mid");
+        if (! midi::writeFile (f, bass, drums, clip->bpm, clip->num, clip->den)) { toast (L ("No se pudo escribir el MIDI.", "Could not write the MIDI file.")); return; }
+        proc.stems.erase (std::remove_if (proc.stems.begin(), proc.stems.end(), [] (auto& pr) { return pr.first == "midi"; }), proc.stems.end());
+        proc.stems.push_back ({ "midi", f });
+        toast (L ("MIDI (beta): ", "MIDI (beta): ") + juce::String ((int) bass.size()) + L (" notas de bajo, ", " bass notes, ") + juce::String ((int) drums.size()) + L (" golpes de bateria. Arrastra el chip MIDI.", " drum hits. Drag the MIDI chip."));
+    };
+    layerBtn.setClickingTogglesState (true); layerBtn.setRadioGroupId (11);
+    layerBtn.onClick = [this] { layerMode = layerBtn.getToggleState(); if (! layerMode) fullBtn.setToggleState (! gp.loop, juce::dontSendNotification), loopBtn.setToggleState (gp.loop, juce::dontSendNotification); updateEnabled(); repaint(); };
+    { const char* tr[] = { "bass", "drums", "guitar", "keyboard", "synth", "strings", "brass", "woodwinds", "percussion", "fx" }; for (int i = 0; i < 10; ++i) trackBox.addItem (tr[i], i + 1); trackBox.setSelectedId (1, juce::dontSendNotification); }
     for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn }) b->getProperties().set ("small", true);
     root.addAndMakeVisible (logoLink);
     logoLink.onHover = [this] (bool h) { logoHover = h; root.repaint (0, 0, 460, 64); };
@@ -184,7 +214,7 @@ void MusicEditor::layout()
     fullBtn.setBounds (32, 338, 140, 32); loopBtn.setBounds (178, 338, 140, 32); layerBtn.setBounds (324, 338, 132, 32);
     barsSlider.setBounds (112, 380, 160, 28);
     sigBox.setBounds (360, 380, 96, 28);
-    keyBox.setBounds (112, 416, 160, 28);
+    keyBox.setBounds (112, 416, 160, 28); trackBox.setBounds (112, 416, 160, 28);
     syncToggle.setBounds (360, 416, 100, 28);
     bpmSlider.setBounds (112, 452, 344, 28);
     cardVoice = { 16, 522, 456, 104 };
@@ -201,7 +231,7 @@ void MusicEditor::layout()
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 506, 60, 32);
     folderBtn.setBounds (790, 506, 130, 32); midiBtn.setBounds (930, 506, 104, 32); stemsBtn.setBounds (1044, 506, 106, 32);
     cardStems = { 488, 548, 676, 58 };
-    for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 92 + (int) i * 96, cardStems.getY() + 15, 90, 30);
+    for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 80 + (int) i * 84, cardStems.getY() + 15, 78, 30);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
     toastLabel.setBounds (290, 566, 600, 40);
@@ -216,13 +246,13 @@ void MusicEditor::applyLanguage()
     surpriseBtn.setButtonText (L ("Sorprendeme", "Surprise me"));
     advBtn.setButtonText (L ("Avanzado...", "Advanced..."));
     promptsBtn.setButtonText (L ("Mis prompts", "My prompts"));
-    fullBtn.setButtonText (L ("PISTA COMPLETA", "FULL TRACK")); loopBtn.setButtonText (L ("LOOP / FRASE", "LOOP / PHRASE")); layerBtn.setButtonText (L ("CAPA (pronto)", "LAYER (soon)"));
+    fullBtn.setButtonText (L ("PISTA COMPLETA", "FULL TRACK")); loopBtn.setButtonText (L ("LOOP / FRASE", "LOOP / PHRASE")); layerBtn.setButtonText (L ("CAPA", "LAYER"));
     syncToggle.setButtonText (L ("Sync DAW", "Host sync")); loopToggle.setButtonText (L ("Loop", "Loop"));
     vocalsToggle.setButtonText (L ("Voz y letra (desactivada = instrumental)", "Vocals and lyrics (off = instrumental)"));
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
     playBtn.setButtonText (proc.isStandalone() ? L ("PLAY", "PLAY") : L ("PREESC.", "PREVIEW")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
     logBtn.setButtonText (L ("Abrir registro", "Open log"));
-    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (soon)"); stemsBtn.setButtonText ("Stems");
+    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (beta)"); stemsBtn.setButtonText ("Stems");
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
     helpBtn.setButtonText (L ("AYUDA", "HELP"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
@@ -263,14 +293,20 @@ void MusicEditor::updateEnabled()
     syncToggle.setVisible (! standalone);
     for (auto* b : { &playBtn, &stopBtn, &rewindBtn }) b->setVisible (true);   // in a plugin they preview the clip when the host is stopped
     const bool hostLive = ! standalone && proc.hostHasTransport.load() && syncToggle.getToggleState();
-    bpmSlider.setEnabled (! hostLive); sigBox.setEnabled (! hostLive);
-    fullBtn.setToggleState (! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (gp.loop, juce::dontSendNotification);
+    bpmSlider.setEnabled (! hostLive && ! layerMode); sigBox.setEnabled (! hostLive && ! layerMode);
+    const bool canLayer = spec != nullptr && spec->family == "ace_step" && installed && proc.getClip() != nullptr && ! generating;
+    if (layerMode && ! canLayer && ! generating) layerMode = false;
+    layerBtn.setEnabled (canLayer);
+    fullBtn.setToggleState (! layerMode && ! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (! layerMode && gp.loop, juce::dontSendNotification); layerBtn.setToggleState (layerMode, juce::dontSendNotification);
+    trackBox.setVisible (layerMode); keyBox.setVisible (! layerMode);
+    barsSlider.setEnabled (! layerMode);
     logBtn.setVisible (lastFailed);
     generateBtn.setEnabled (! generating);
-    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? L ("GENERAR", "GENERATE") : L ("ELEGIR MODELO", "GET A MODEL")));
+    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
     for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
     stemsBtn.setEnabled (proc.getClip() != nullptr && ! (proc.stemJob != nullptr));
+    midiBtn.setEnabled (proc.stemsOf != nullptr && proc.stemsOf == proc.getClip() && ! proc.stems.empty());
 }
 
 juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
@@ -300,7 +336,20 @@ void MusicEditor::startGenerate()
         gp.bars = juce::jmax (1, (int) maxBars); barsSlider.setValue (gp.bars, juce::dontSendNotification);
         toast (L ("Este modelo admite como maximo ", "This model supports at most ") + juce::String (gp.bars) + L (" compases a este tempo.", " bars at this tempo."));
     }
-    proc.genTakes.clear(); proc.genTakeIdx = 0; generating = true; proc.genParams = gp;
+    if (layerMode)
+    {
+        auto src = proc.getClip();
+        if (src == nullptr || spec->family != "ace_step") { toast (L ("La capa necesita un clip y ACE-Step.", "A layer needs a clip and ACE-Step.")); return; }
+        gp.route = "lego"; gp.trackName = trackBox.getText(); gp.source = std::make_shared<juce::AudioBuffer<float>> (src->audio); gp.sourceRate = src->sampleRate;
+        gp.bars = src->bars; gp.bpm = src->bpm; gp.num = src->num; gp.den = src->den; gp.loop = src->loop; gp.takes = 1;
+        if (proc.genTakes.empty()) proc.genTakes.push_back (src);   // keep the original next to its layer (T1 / T2)
+        proc.genTakeIdx = 0; generating = true; proc.genParams = gp;
+    }
+    else
+    {
+        gp.route = "text2music"; gp.source = nullptr;
+        proc.genTakes.clear(); proc.genTakeIdx = 0; generating = true; proc.genParams = gp;
+    }
     updateEnabled();
     startTake();
 }
@@ -331,7 +380,7 @@ void MusicEditor::onTakeDone()
     auto clip = std::make_shared<Clip>();
     clip->audio = r.fitted; clip->sampleRate = r.sampleRate; clip->bpm = gp.bpm; clip->bars = gp.bars; clip->num = gp.num; clip->den = gp.den;
     clip->loop = gp.loop; clip->seed = r.seed; clip->prompt = gp.prompt;
-    clip->name = (gp.prompt.isEmpty() ? juce::String ("Music") : gp.prompt.substring (0, 48)) + "  (seed " + juce::String (r.seed) + ")";
+    clip->name = (gp.route == "lego" ? "[" + gp.trackName.toUpperCase() + "] " : juce::String()) + (gp.prompt.isEmpty() ? juce::String ("Music") : gp.prompt.substring (0, 48)) + "  (seed " + juce::String (r.seed) + ")";
     clip->file = clipFileFor (gp, r.seed);
     if (! writeWav (clip->file, clip->audio, clip->sampleRate)) clip->file = juce::File();
     const double secs = juce::Time::getMillisecondCounterHiRes() * 0.001 - genStart;
@@ -566,7 +615,7 @@ void MusicEditor::paintCards (juce::Graphics& g)
     g.setColour (col::text); g.setFont (font (12.5f));
     g.drawText (L ("Compases", "Bars"), 32, 380, 80, 28, juce::Justification::centredLeft);
     g.drawText (L ("Compas", "Time sig."), 284, 380, 74, 28, juce::Justification::centredLeft);
-    g.drawText (L ("Tonalidad", "Key"), 32, 416, 80, 28, juce::Justification::centredLeft);
+    g.drawText (layerMode ? L ("Pista", "Track") : L ("Tonalidad", "Key"), 32, 416, 80, 28, juce::Justification::centredLeft);
     g.drawText ("Tempo", 32, 452, 80, 28, juce::Justification::centredLeft);
     int num, den; effectiveSig (num, den);
     const double bpm = effectiveBpm();

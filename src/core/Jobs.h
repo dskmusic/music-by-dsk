@@ -30,6 +30,9 @@ private:
 struct GenParams
 {
     juce::String modelId, prompt, lyrics, negative, key, language = "en", sampler = "euler", backend = "auto";
+    juce::String route = "text2music", trackName;          // route "lego": write a new layer (trackName) for `source`
+    std::shared_ptr<juce::AudioBuffer<float>> source;       // the clip the layer is written for
+    double sourceRate = 48000.0;
     bool vocals = false, loop = true, tempoLock = true;
     int bars = 4, num = 4, den = 4, seed = -1, steps = 8, topK = 0, takes = 1;
     double bpm = 120.0, guidance = 1.0, lmTemp = 0.85, topP = 0.9, lmRep = 1.0, shift = 1.0, temperature = 1.0, crossfadeMs = 60.0;
@@ -59,7 +62,7 @@ public:
     const GenResult& result() const { return res; }
     std::function<void()> onFinished;     // called on the message thread
 
-    static juce::StringArray buildArgs (const ModelSpec&, const GenParams&, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out);
+    static juce::StringArray buildArgs (const ModelSpec&, const GenParams&, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out, const juce::File& sourceWav = {});
     static double requestedSeconds (const ModelSpec&, const GenParams&);
 
 private:

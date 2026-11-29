@@ -113,6 +113,41 @@ static void testDsp()
     CHECK (dsp::requestSeconds (lo) > 4.0);
 }
 
+static void testMidi()
+{
+    const double sr = 44100.0, bpm = 100.0, beat = 60.0 / bpm;
+    // bass: A1 C2 E2 G1, one beat each, with a small gap
+    juce::AudioBuffer<float> b (2, (int) (4 * beat * sr)); b.clear();
+    const int notes[4] = { 33, 36, 40, 31 };
+    for (int k = 0; k < 4; ++k)
+        for (int i = 0; i < (int) (beat * 0.85 * sr); ++i)
+        {
+            const double hz = 440.0 * std::pow (2.0, (notes[k] - 69) / 12.0);
+            const float env = std::min (1.0f, i / 400.0f) * 0.5f;
+            const float v = env * (std::sin (juce::MathConstants<double>::twoPi * hz * i / sr) + 0.3f * std::sin (juce::MathConstants<double>::twoPi * 2 * hz * i / sr));
+            const int idx = (int) (k * beat * sr) + i; b.setSample (0, idx, v); b.setSample (1, idx, v);
+        }
+    const auto bl = midi::bassLine (b, sr, bpm);
+    CHECK (bl.size() == 4);
+    for (size_t i = 0; i < bl.size() && i < 4; ++i) { CHECK (bl[i].note == notes[i]); CHECK (std::abs (bl[i].startBeat - (double) i) <= 0.26); }
+    // drums: kick on every beat (60 Hz burst), hat on the off-beats (noise burst)
+    juce::AudioBuffer<float> d (2, (int) (4 * beat * sr)); d.clear();
+    juce::Random rnd (3);
+    for (int k = 0; k < 4; ++k)
+    {
+        for (int i = 0; i < (int) (0.15 * sr); ++i) { const int idx = (int) (k * beat * sr) + i; if (idx < d.getNumSamples()) d.addSample (0, idx, 0.6f * std::exp (-i / (0.04f * (float) sr)) * std::sin (juce::MathConstants<float>::twoPi * 60.0f * (float) i / (float) sr)); }
+        for (int i = 0; i < (int) (0.03 * sr); ++i) { const int idx = (int) ((k + 0.5) * beat * sr) + i; if (idx < d.getNumSamples()) d.addSample (0, idx, 0.3f * std::exp (-i / (0.006f * (float) sr)) * (rnd.nextFloat() * 2.0f - 1.0f)); }
+    }
+    const auto dh = midi::drumHits (d, sr, bpm);
+    int kicks = 0, hats = 0; for (auto& h : dh) { kicks += h.note == 36; hats += h.note == 42; }
+    CHECK (kicks >= 3 && kicks <= 5);
+    CHECK (hats >= 3);
+    const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mbd-test.mid");
+    CHECK (midi::writeFile (f, bl, dh, bpm, 4, 4));
+    juce::FileInputStream in (f); juce::MidiFile mf; CHECK (in.openedOk() && mf.readFrom (in) && mf.getNumTracks() == 3);
+    f.deleteFile();
+}
+
 static void testCatalog()
 {
     juce::StringArray ids;
@@ -129,6 +164,11 @@ static void testCatalog()
         p.vocals = true; p.lyrics = "la la";
         if (m.family == "ace_step") CHECK (Generator::buildArgs (m, p, juce::File ("/m"), "cpu", 8.0, 5, juce::File ("/o.wav")).contains ("la la"));
         CHECK (Generator::requestedSeconds (m, p) >= 4.0);
+    }
+    {   // layer route: lego + track name + the source clip
+        const auto* ace = findModel ("ace-turbo"); GenParams p; p.route = "lego"; p.trackName = "bass"; p.prompt = "sub bass";
+        const auto a = Generator::buildArgs (*ace, p, juce::File ("/m"), "cpu", 8.0, 1, juce::File ("/o.wav"), juce::File ("/src.wav")).joinIntoString (" ");
+        CHECK (a.contains ("--task-route lego") && a.contains ("track_name=bass") && a.contains ("--audio"));
     }
     CHECK (workerSpec().sha256.length() == 64);
     CHECK (findModel ("ace-turbo") != nullptr && findModel ("nope") == nullptr);
@@ -381,13 +421,57 @@ static int cmdStems (const juce::File& in, const juce::File& models, const juce:
     return 0;
 }
 
+// MusicTool layer <clip.wav> <modelsDir> <outDir> <track> <prompt> [bpm] [bars] : real "lego" layer through the plugin's code
+static int cmdLayer (const juce::File& in, const juce::File& models, const juce::File& outDir, const juce::String& track, const juce::String& prompt, double bpm, int bars)
+{
+    Settings st; st.setModelsDir (models);
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (in));
+    if (rd == nullptr) { std::puts ("cannot read input"); return 1; }
+    auto src = std::make_shared<juce::AudioBuffer<float>> ((int) rd->numChannels, (int) rd->lengthInSamples);
+    rd->read (src.get(), 0, (int) rd->lengthInSamples, 0, true, true);
+    GenParams p; p.modelId = "ace-turbo"; p.prompt = prompt; p.route = "lego"; p.trackName = track; p.source = src; p.sourceRate = rd->sampleRate;
+    p.bpm = bpm; p.bars = bars; p.backend = "cpu";
+    Generator gen (st, p);
+    gen.startThread();
+    while (gen.isThreadRunning()) juce::Thread::sleep (300);
+    const auto& r = gen.result();
+    if (! r.ok) { std::puts (("FAILED: " + r.error).toRawUTF8()); return 1; }
+    outDir.createDirectory();
+    std::unique_ptr<juce::OutputStream> os = outDir.getChildFile ("layer.wav").createOutputStream();
+    juce::WavAudioFormat w;
+    if (auto wr = w.createWriterFor (os, juce::AudioFormatWriterOptions {}.withSampleRate (r.sampleRate).withNumChannels (r.fitted.getNumChannels()).withBitsPerSample (24))) wr->writeFromAudioSampleBuffer (r.fitted, 0, r.fitted.getNumSamples());
+    std::puts (("OK layer " + juce::String ((double) r.fitted.getNumSamples() / r.sampleRate, 2) + " s -> " + outDir.getFullPathName()).toRawUTF8());
+    return 0;
+}
+
+// MusicTool midi <stemsDir> <bpm> <out.mid> : real stems -> MIDI (beta)
+static int cmdMidi (const juce::File& dir, double bpm, const juce::File& out)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    auto load = [&] (const char* n, juce::AudioBuffer<float>& b, double& sr)
+    {
+        std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (dir.getChildFile (juce::String (n) + ".wav")));
+        if (rd == nullptr) return false;
+        b.setSize ((int) rd->numChannels, (int) rd->lengthInSamples); rd->read (&b, 0, (int) rd->lengthInSamples, 0, true, true); sr = rd->sampleRate; return true;
+    };
+    juce::AudioBuffer<float> bb, dd; double sb = 44100.0, sd = 44100.0;
+    std::vector<midi::Note> bass, drums;
+    if (load ("bass", bb, sb)) bass = midi::bassLine (bb, sb, bpm);
+    if (load ("drums", dd, sd)) drums = midi::drumHits (dd, sd, bpm);
+    int k = 0, sn = 0, h = 0; for (auto& d : drums) { k += d.note == 36; sn += d.note == 38; h += d.note == 42; }
+    std::puts (("bass notes " + juce::String ((int) bass.size()) + " | drums kick " + juce::String (k) + " snare " + juce::String (sn) + " hat " + juce::String (h)).toRawUTF8());
+    for (size_t i = 0; i < bass.size() && i < 12; ++i) std::puts (("  bass beat " + juce::String (bass[i].startBeat, 2) + " len " + juce::String (bass[i].lenBeat, 2) + " note " + juce::String (bass[i].note)).toRawUTF8());
+    return midi::writeFile (out, bass, drums, bpm, 4, 4) ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String cmd = argc > 1 ? argv[1] : "";
     if (cmd == "test")
     {
-        testDsp(); testCatalog(); testProcessor();
+        testDsp(); testMidi(); testCatalog(); testProcessor();
         std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
         return failures == 0 ? 0 : 1;
     }
@@ -397,6 +481,8 @@ int main (int argc, char** argv)
                               argc > 4 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]) : juce::File());
     if (cmd == "fit" && argc > 5) return cmdFit (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]).getDoubleValue(), juce::String (argv[4]).getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile (argv[5]));
     if (cmd == "stems" && argc > 4) return cmdStems (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]));
+    if (cmd == "layer" && argc > 6) return cmdLayer (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5], argv[6], argc > 7 ? juce::String (argv[7]).getDoubleValue() : 120.0, argc > 8 ? juce::String (argv[8]).getIntValue() : 4);
+    if (cmd == "midi" && argc > 4) return cmdMidi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]).getDoubleValue(), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]));
     if (cmd == "install" && argc > 3) return cmdInstall (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (cmd == "generate" && argc > 5)
         return cmdGenerate (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5],

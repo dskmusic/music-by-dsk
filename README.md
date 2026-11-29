@@ -27,12 +27,14 @@ Made for producers: it follows your DAW's tempo and time signature, works in bar
   - the destination folder (the plugin/standalone folder is suggested, but you can change it before the download starts),
   - downloads resume and are verified with SHA256.
 - **Every knob that matters:** steps, seed, variations (several takes in a row), creativity, top-p / top-k, repetition penalty, sampler, shift, negative prompt, language, compute backend, tempo lock and loop crossfade.
-- **Prompt guide** with building blocks and full examples, and a *Surprise me* button.
-- **Results you can use:** drag the waveform (24-bit WAV) into your DAW; the generated clip is also stored inside your project. Playback is beat-locked to the host transport.
+- **Layers over your clip (experimental):** with ACE-Step, pick a track (bass, drums, guitar, keyboard, synth, strings...) and it writes a new line of the same length and tempo to play along with your clip.
+- **Stems and MIDI (beta):** split a clip into 6 stems (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model, drag each into your DAW, and turn the bass and drums into a quantised .mid file.
+- **Prompt guide** with building blocks and full examples, a *Surprise me* button and **My prompts** (save, load, edit, delete).
+- **Results you can use:** drag the waveform (24-bit WAV) into your DAW; the generated clip is also stored inside your project. Click the waveform to play from that point, Space = play/pause. Playback is beat-locked to the host transport.
 - **A moving screen while you wait:** a light CPU-drawn animation, so the GPU stays free for the model.
 - English / Español interface.
 
-Coming next: layer generation over your own audio, stems, MIDI export.
+Built-in help (English / Español), a maximisable window, and a *Restore defaults* button in Settings.
 
 ## Screenshots
 
@@ -49,7 +51,15 @@ Coming next: layer generation over your own audio, stems, MIDI export.
 | **ACE-Step 1.5 Turbo** (q8) | high quality, optional vocals | 6.2 GB | 12 GB RAM; 8 GB VRAM for GPU, otherwise CPU | MIT |
 | **ACE-Step 1.5 Turbo** (bf16) | maximum quality | 10.1 GB | 16 GB RAM | MIT |
 
-Measured on a GTX 1650 (4 GB): ACE-Step Turbo q8 does not fit in 4 GB of VRAM, so it runs on the CPU at roughly 6x the length of the music (10 s of audio in about 70 s). Smaller models are much faster. Numbers vary a lot with the CPU.
+Measured on a GTX 1650 (4 GB) with an i5-9400F (your numbers will differ):
+
+| | GPU | CPU |
+|---|---|---|
+| Magenta RealTime 2 Small | **faster than real time** (16 s of music in 9.6 s) | about 2.8x the music length |
+| ACE-Step 1.5 Turbo q8 | does not fit in 4 GB of VRAM, falls back to CPU | about 6.5x the music length (12 s of music in 78 s) |
+| Stem separation (6 stems) | 8 s clip in about 16 s | not measured |
+
+ACE-Step follows the requested BPM exactly when the app sends tempo, key and time signature together (it does), and the DAW-grid fitting corrects the other models, which drift 6-17 % from the tempo you ask for.
 
 Models are downloaded from [Hugging Face](https://huggingface.co/audio-cpp) and run by [audio.cpp](https://github.com/0xShug0/audio.cpp) (Apache-2.0), which the app downloads once as a separate worker process.
 
