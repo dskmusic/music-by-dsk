@@ -512,8 +512,8 @@ public:
         promptEd.setBounds (rx, p.getY() + 148, rw, 190);
         lyricsEd.setBounds (rx, p.getY() + 368, rw, 90);
         const int by = p.getBottom() - 70;
-        loadBtn.setBounds (rx, by, 160, 32); updateBtn.setBounds (rx + 168, by, 150, 32); saveNewBtn.setBounds (rx + 326, by, 150, 32);
-        deleteBtn.setBounds (p.getRight() - 150, by, 130, 32);
+        loadBtn.setBounds (rx, by, 150, 32); updateBtn.setBounds (rx + 158, by, 140, 32); saveNewBtn.setBounds (rx + 306, by, 150, 32);
+        deleteBtn.setBounds (p.getRight() - 140, by, 120, 32);
     }
 
     void paint (juce::Graphics& g) override
