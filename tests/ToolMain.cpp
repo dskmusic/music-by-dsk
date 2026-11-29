@@ -213,8 +213,11 @@ static int cmdScreenshot (const juce::File& dir, const juce::String& lang, const
     juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
     save (snap (*ed), dir.getChildFile ("generating.png"));
     ed->getStage().setBusy (false);
-    const char* names[] = { "guide", "models", "settings", "advanced" };
-    for (int i = 1; i <= 4; ++i)
+    const char* names[] = { "guide", "models", "settings", "advanced", "prompts" };
+    ui::savePrompts (proc.settings, { { "Rainy lo-fi", "Lo-fi hip hop beat, dusty vinyl, mellow Rhodes piano, soft drums, rainy night", "" },
+                                  { "Epic trailer", "Epic orchestral trailer music, taiko drums, powerful brass, rising strings", "" },
+                                  { "Warm ambient", "Cinematic ambient piano and strings, slow, emotional, wide reverb", "" } });
+    for (int i = 1; i <= 5; ++i)
     {
         testForceInstalled() = (i != 2);   // the models panel is shown as on a first run
         ed->openOverlay (i);

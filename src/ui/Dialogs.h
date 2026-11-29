@@ -358,8 +358,8 @@ private:
 class SettingsDialog : public Overlay
 {
 public:
-    SettingsDialog (Settings& s, std::function<void()> languageChanged, std::function<void()> openModels)
-        : Overlay (820, 560, L ("AJUSTES Y CREDITOS", "SETTINGS AND CREDITS")), settings (s), langChanged (std::move (languageChanged))
+    SettingsDialog (Settings& s, std::function<void()> languageChanged, std::function<void()> openModels, std::function<void()> resetDefaults)
+        : Overlay (820, 560, L ("AJUSTES Y CREDITOS", "SETTINGS AND CREDITS")), settings (s), langChanged (std::move (languageChanged)), resetFn (std::move (resetDefaults))
     {
         lang.addItem ("Espanol", 1); lang.addItem ("English", 2);
         lang.setSelectedId (settings.english() ? 2 : 1, juce::dontSendNotification);
@@ -390,6 +390,18 @@ public:
         openOut.setButtonText (L ("Abrir carpeta de resultados", "Open results folder"));
         openOut.onClick = [this] { settings.outputDir().createDirectory(); settings.outputDir().revealToUser(); };
         addAndMakeVisible (openOut);
+        resetBtn.setButtonText (L ("Restaurar valores por defecto...", "Restore defaults..."));
+        resetBtn.setColour (juce::TextButton::buttonColourId, col::danger.darker (0.5f));
+        resetBtn.onClick = [this]
+        {
+            juce::Component::SafePointer<SettingsDialog> sp (this);
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle ("Music by DSK")
+                .withMessage (L ("¿Restaurar TODO a su configuracion inicial?\n\nSe restablecen idioma, carpetas, modelo activo, computo, parametros, prompt y controles.\nNo se borran los modelos descargados, tus prompts guardados ni los archivos generados.",
+                                 "Restore EVERYTHING to its initial configuration?\n\nThis resets language, folders, active model, compute, parameters, prompt and controls.\nDownloaded models, your saved prompts and generated files are NOT deleted."))
+                .withButton (L ("Restaurar", "Restore")).withButton (L ("Cancelar", "Cancel")).withAssociatedComponent (this),
+                [sp] (int r) { if (sp != nullptr && r == 1 && sp->resetFn) sp->resetFn(); });
+        };
+        addAndMakeVisible (resetBtn);
     }
     void resized() override
     {
@@ -400,6 +412,7 @@ public:
         models.setBounds (p.getX() + 200, p.getY() + 140, 320, 30);
         outBtn.setBounds (p.getX() + 200, p.getY() + 180, 200, 30);
         openOut.setBounds (p.getX() + 410, p.getY() + 180, 210, 30);
+        resetBtn.setBounds (p.getRight() - 270, p.getY() + 60, 250, 30);
     }
     void paint (juce::Graphics& g) override
     {
@@ -429,9 +442,180 @@ public:
     }
 private:
     Settings& settings;
-    std::function<void()> langChanged;
+    std::function<void()> langChanged, resetFn;
     juce::ComboBox lang, backend;
-    juce::TextButton models, outBtn, openOut;
+    juce::TextButton models, outBtn, openOut, resetBtn;
     std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ------------------------------------------------------------------ my prompts (save / load / edit / delete)
+struct PromptItem { juce::String name, prompt, lyrics; };
+
+inline juce::File promptsFile (const Settings& st) { return st.dataDir().getChildFile ("my-prompts.json"); }
+
+inline std::vector<PromptItem> loadPrompts (const Settings& st)
+{
+    std::vector<PromptItem> out;
+    const auto v = juce::JSON::parse (promptsFile (st));
+    if (auto* a = v.getArray())
+        for (auto& e : *a) out.push_back ({ e["name"].toString(), e["prompt"].toString(), e["lyrics"].toString() });
+    return out;
+}
+
+inline bool savePrompts (const Settings& st, const std::vector<PromptItem>& items)
+{
+    juce::Array<juce::var> arr;
+    for (auto& i : items)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", i.name); o->setProperty ("prompt", i.prompt); o->setProperty ("lyrics", i.lyrics);
+        arr.add (juce::var (o));
+    }
+    promptsFile (st).getParentDirectory().createDirectory();
+    return promptsFile (st).replaceWithText (juce::JSON::toString (juce::var (arr)));
+}
+
+class PromptsDialog : public Overlay, private juce::ListBoxModel
+{
+public:
+    PromptsDialog (Settings& s, const PromptItem& current, std::function<void (const PromptItem&)> apply)
+        : Overlay (940, 600, L ("MIS PROMPTS", "MY PROMPTS")), settings (s), applyFn (std::move (apply)), items (loadPrompts (s))
+    {
+        list.setModel (this); list.setRowHeight (30);
+        addAndMakeVisible (list);
+        for (auto* e : { &nameEd, &promptEd, &lyricsEd }) addAndMakeVisible (*e);
+        promptEd.setMultiLine (true, true); promptEd.setReturnKeyStartsNewLine (true);
+        lyricsEd.setMultiLine (true, true); lyricsEd.setReturnKeyStartsNewLine (true);
+        nameEd.setTextToShowWhenEmpty (L ("Nombre del prompt", "Prompt name"), col::textDim);
+        lyricsEd.setTextToShowWhenEmpty (L ("Letra (opcional)", "Lyrics (optional)"), col::textDim);
+        promptEd.setText (current.prompt, false); lyricsEd.setText (current.lyrics, false);
+        loadBtn.setButtonText (L ("Usar en el editor", "Use in the editor"));
+        saveNewBtn.setButtonText (L ("Guardar como nuevo", "Save as new"));
+        updateBtn.setButtonText (L ("Guardar cambios", "Save changes"));
+        deleteBtn.setButtonText (L ("Borrar...", "Delete..."));
+        deleteBtn.setColour (juce::TextButton::buttonColourId, col::danger.darker (0.5f));
+        for (auto* b : { &loadBtn, &saveNewBtn, &updateBtn, &deleteBtn }) addAndMakeVisible (*b);
+        loadBtn.onClick = [this] { if (applyFn) applyFn (fields()); if (onClose) onClose(); };
+        saveNewBtn.onClick = [this] { saveAsNew(); };
+        updateBtn.onClick = [this] { updateSelected(); };
+        deleteBtn.onClick = [this] { deleteSelected(); };
+        refreshButtons();
+    }
+
+    void resized() override
+    {
+        Overlay::resized();
+        const auto p = panel();
+        list.setBounds (p.getX() + 20, p.getY() + 64, 290, p.getHeight() - 150);
+        const int rx = p.getX() + 330, rw = p.getWidth() - 350;
+        nameEd.setBounds (rx, p.getY() + 88, rw, 28);
+        promptEd.setBounds (rx, p.getY() + 148, rw, 190);
+        lyricsEd.setBounds (rx, p.getY() + 368, rw, 90);
+        const int by = p.getBottom() - 70;
+        loadBtn.setBounds (rx, by, 160, 32); updateBtn.setBounds (rx + 168, by, 150, 32); saveNewBtn.setBounds (rx + 326, by, 150, 32);
+        deleteBtn.setBounds (p.getRight() - 150, by, 130, 32);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        Overlay::paint (g);
+        const auto p = panel();
+        const int rx = p.getX() + 330;
+        g.setColour (col::accent); g.setFont (techFont (12.0f));
+        g.drawText (L ("GUARDADOS", "SAVED") + " (" + juce::String ((int) items.size()) + ")", p.getX() + 20, p.getY() + 46, 290, 18, juce::Justification::centredLeft);
+        g.drawText (L ("NOMBRE", "NAME"), rx, p.getY() + 70, 200, 16, juce::Justification::centredLeft);
+        g.drawText (L ("PROMPT", "PROMPT"), rx, p.getY() + 130, 200, 16, juce::Justification::centredLeft);
+        g.drawText (L ("LETRA", "LYRICS"), rx, p.getY() + 350, 200, 16, juce::Justification::centredLeft);
+        g.setColour (status.startsWith ("!") ? col::danger : col::textDim); g.setFont (font (12.0f));
+        g.drawText (status.trimCharactersAtStart ("!"), rx, p.getY() + 470, p.getWidth() - 350, 20, juce::Justification::centredLeft);
+        g.setColour (col::textDim); g.setFont (font (11.5f));
+        g.drawFittedText (L ("Los prompts se guardan en tu equipo. Lo que borra o sobrescribe pide confirmacion.",
+                             "Prompts are stored on your computer. Anything that deletes or overwrites asks for confirmation."),
+                          rx, p.getY() + 494, p.getWidth() - 350, 32, juce::Justification::topLeft, 2);
+    }
+
+private:
+    PromptItem fields() const { return { nameEd.getText().trim(), promptEd.getText(), lyricsEd.getText() }; }
+    int indexOfName (const juce::String& n) const { for (size_t i = 0; i < items.size(); ++i) if (items[i].name.equalsIgnoreCase (n)) return (int) i; return -1; }
+    void refreshButtons() { const bool sel = list.getSelectedRow() >= 0; updateBtn.setEnabled (sel); deleteBtn.setEnabled (sel); }
+    void persist()
+    {
+        if (! savePrompts (settings, items)) status = "!" + L ("No se pudo guardar el archivo de prompts.", "Could not write the prompts file.");
+        list.updateContent(); list.repaint(); refreshButtons(); repaint();
+    }
+
+    void confirm (const juce::String& msg, std::function<void()> yes)
+    {
+        juce::Component::SafePointer<PromptsDialog> sp (this);
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Music by DSK").withMessage (msg)
+                                          .withButton (L ("Si", "Yes")).withButton ("No").withAssociatedComponent (this),
+                                      [sp, yes] (int r) { if (sp != nullptr && r == 1) yes(); });
+    }
+
+    void saveAsNew()
+    {
+        auto f = fields();
+        if (f.name.isEmpty()) { status = "!" + L ("Escribe un nombre para guardarlo.", "Type a name to save it."); repaint(); return; }
+        if (f.prompt.trim().isEmpty()) { status = "!" + L ("El prompt esta vacio.", "The prompt is empty."); repaint(); return; }
+        const int ex = indexOfName (f.name);
+        auto doSave = [this, f, ex]
+        {
+            if (ex >= 0) items[(size_t) ex] = f; else items.push_back (f);
+            status = L ("Guardado: ", "Saved: ") + f.name; persist();
+            list.selectRow (ex >= 0 ? ex : (int) items.size() - 1);
+        };
+        if (ex >= 0) confirm (L ("Ya existe un prompt llamado \"", "A prompt named \"") + f.name + L ("\". ¿Sobrescribirlo?", "\" already exists. Overwrite it?"), doSave);
+        else doSave();
+    }
+
+    void updateSelected()
+    {
+        const int r = list.getSelectedRow();
+        if (r < 0 || r >= (int) items.size()) return;
+        auto f = fields();
+        if (f.name.isEmpty()) { status = "!" + L ("El nombre no puede estar vacio.", "The name cannot be empty."); repaint(); return; }
+        const int other = indexOfName (f.name);
+        if (other >= 0 && other != r) { status = "!" + L ("Ya hay otro prompt con ese nombre.", "Another prompt already has that name."); repaint(); return; }
+        confirm (L ("¿Guardar los cambios en \"", "Save the changes to \"") + items[(size_t) r].name + "\"?",
+                 [this, r, f] { if (r < (int) items.size()) { items[(size_t) r] = f; status = L ("Cambios guardados.", "Changes saved."); persist(); } });
+    }
+
+    void deleteSelected()
+    {
+        const int r = list.getSelectedRow();
+        if (r < 0 || r >= (int) items.size()) return;
+        const auto name = items[(size_t) r].name;
+        confirm (L ("¿Borrar el prompt \"", "Delete the prompt \"") + name + L ("\"? No se puede deshacer.", "\"? This cannot be undone."),
+                 [this, r, name]
+                 {
+                     if (r < (int) items.size() && items[(size_t) r].name == name) { items.erase (items.begin() + r); list.deselectAllRows(); status = L ("Borrado: ", "Deleted: ") + name; persist(); }
+                 });
+    }
+
+    int getNumRows() override { return (int) items.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+    {
+        if (row < 0 || row >= (int) items.size()) return;
+        if (selected) { g.setColour (col::accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, (float) w - 4.0f, (float) h - 2.0f, 4.0f); }
+        g.setColour (col::text); g.setFont (font (13.0f, selected));
+        g.drawText (items[(size_t) row].name, 10, 0, w - 20, h, juce::Justification::centredLeft);
+    }
+    void selectedRowsChanged (int row) override
+    {
+        if (row >= 0 && row < (int) items.size())
+        {
+            nameEd.setText (items[(size_t) row].name, false); promptEd.setText (items[(size_t) row].prompt, false); lyricsEd.setText (items[(size_t) row].lyrics, false); status = {};
+        }
+        refreshButtons(); repaint();
+    }
+    void deleteKeyPressed (int) override { deleteSelected(); }
+
+    Settings& settings;
+    std::function<void (const PromptItem&)> applyFn;
+    std::vector<PromptItem> items;
+    juce::ListBox list;
+    juce::TextEditor nameEd, promptEd, lyricsEd;
+    juce::TextButton loadBtn, saveNewBtn, updateBtn, deleteBtn;
+    juce::String status;
 };
 }

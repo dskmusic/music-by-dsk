@@ -157,6 +157,26 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
     return a;
 }
 
+void Generator::cancel()
+{
+    signalThreadShouldExit();
+    std::lock_guard<std::mutex> l (m);
+    phaseFixed = true;
+    phaseText = L ("Cancelando...", "Cancelling...");
+    if (active != nullptr) active->kill();
+}
+
+juce::String Generator::phase() const
+{
+    const float p = progress();   // takes the lock itself
+    std::lock_guard<std::mutex> l (m);
+    if (hasMarkers || phaseFixed) return phaseText;
+    if (p < 0.08f) return L ("Cargando el modelo y leyendo tu prompt...", "Loading the model and reading your prompt...");
+    if (p < 0.55f) return L ("Componiendo la musica...", "Composing the music...");
+    if (p < 0.92f) return L ("Renderizando sonido estereo...", "Rendering stereo sound...");
+    return L ("Ultimos retoques...", "Final touches...");
+}
+
 float Generator::progress() const
 {
     std::lock_guard<std::mutex> l (m);
@@ -183,9 +203,12 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     {
         std::lock_guard<std::mutex> l (m);
         phaseText = L ("Leyendo tu prompt...", "Reading your prompt...");
-        floor_ = 0.0f; ceil_ = spec->family == "ace_step" ? 0.2f : 0.9f; phaseStart = juce::Time::getMillisecondCounterHiRes() * 0.001; hasMarkers = false;
+        floor_ = 0.0f; ceil_ = spec->family == "ace_step" ? 0.2f : 0.9f; phaseStart = juce::Time::getMillisecondCounterHiRes() * 0.001; hasMarkers = false; phaseFixed = false;
     }
     if (! cp.start (args, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) { r.error = L ("No se pudo lanzar el motor.", "Could not launch the engine."); return false; }
+    { std::lock_guard<std::mutex> l (m); active = &cp; }
+    struct Release { Generator& g; ~Release() { std::lock_guard<std::mutex> l (g.m); g.active = nullptr; } } release { *this };
+    if (threadShouldExit()) { cp.kill(); r.cancelled = true; r.error = L ("Cancelado.", "Cancelled."); return false; }
 
     juce::String acc, tail;
     auto mark = [this] (float fl, float ce, const juce::String& txt)
@@ -261,6 +284,7 @@ void Generator::run()
         {
             if (pref == "auto" && spec != nullptr) settings.setGpuFailed (spec->id, true);
             std::lock_guard<std::mutex> l (m);
+            phaseFixed = true;
             phaseText = oom ? L ("La GPU no tiene memoria suficiente: usando la CPU...", "Not enough GPU memory: switching to the CPU...")
                             : L ("La GPU no esta disponible: usando la CPU...", "GPU unavailable: switching to the CPU...");
         }

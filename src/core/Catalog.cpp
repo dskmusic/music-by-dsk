@@ -95,6 +95,7 @@ Settings::Settings()
 
 juce::File Settings::dataDir() const
 {
+    if (settingsOverrideFile() != juce::File()) return settingsOverrideFile().getParentDirectory().getChildFile ("mbd-data");   // tests/screenshots never touch real user data
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("DSK Music").getChildFile ("Music by DSK");
 }
 

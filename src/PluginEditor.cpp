@@ -34,11 +34,18 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     gx::uiEnglish() = forcedLanguage().isNotEmpty() ? forcedLanguage() == "en" : settings.english();
     setLookAndFeel (&lnf);
     addAndMakeVisible (root);
-    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &fullBtn, &loopBtn, &layerBtn,
+    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &fullBtn, &loopBtn, &layerBtn,
                                                               &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &syncToggle, &loopToggle, &vocalsToggle,
                                                               &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
+    root.addChildComponent (toastLabel);
+    toastLabel.setInterceptsMouseClicks (false, false);
+    toastLabel.setJustificationType (juce::Justification::centred);
+    toastLabel.setFont (font (13.0f, true));
+    toastLabel.setColour (juce::Label::backgroundColourId, col::bgDeep.withAlpha (0.96f));
+    toastLabel.setColour (juce::Label::outlineColourId, col::accent);
+    toastLabel.setColour (juce::Label::textColourId, col::text);
 
     prompt.setMultiLine (true, true); prompt.setReturnKeyStartsNewLine (true); prompt.setFont (font (14.0f));
     lyrics.setMultiLine (true, true); lyrics.setReturnKeyStartsNewLine (true); lyrics.setFont (font (13.0f));
@@ -49,7 +56,9 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     fullBtn.onClick = [this] { if (fullBtn.getToggleState()) setMode (false); };
     loopBtn.onClick = [this] { if (loopBtn.getToggleState()) setMode (true); };
     layerBtn.setEnabled (false); midiBtn.setEnabled (false); stemsBtn.setEnabled (false);
-    advBtn.getProperties().set ("small", true);
+    for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn }) b->getProperties().set ("small", true);
+    root.addAndMakeVisible (logoLink);
+    logoLink.onHover = [this] (bool h) { logoHover = h; root.repaint (0, 0, 460, 64); };
     generateBtn.getProperties().set ("big", true);
     generateBtn.setColour (juce::TextButton::buttonColourId, col::accent);
     generateBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::black);
@@ -77,6 +86,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     settingsBtn.onClick = [this] { openOverlay (3); };
     guideBtn.onClick = [this] { openOverlay (1); };
     advBtn.onClick = [this] { openOverlay (4); };
+    promptsBtn.onClick = [this] { openOverlay (5); };
     surpriseBtn.onClick = [this]
     {
         const auto& ex = guideExamples();
@@ -100,16 +110,16 @@ MusicEditor::MusicEditor (MusicProcessor& p)
         const auto ph = generator ? generator->phase() : juce::String();
         return gp.takes > 1 ? L ("Version ", "Take ") + juce::String (takeIdx + 1) + "/" + juce::String (gp.takes) + "  -  " + ph : ph;
     };
-    stage.onCancel = [this] { if (generator) generator->signalThreadShouldExit(); };
+    stage.onCancel = [this] { if (generator) generator->cancel(); };
 
-    root.painter = [this] (juce::Graphics& g) { g.fillAll (col::bg); paintHeader (g); paintCards (g); if (toastUntil > 0.0) { g.setColour (col::bgDeep.withAlpha (0.95f)); g.fillRoundedRectangle (300.0f, 690.0f, 580.0f, 36.0f, 8.0f); g.setColour (col::accent); g.drawRoundedRectangle (300.5f, 690.5f, 579.0f, 35.0f, 8.0f, 1.0f); g.setColour (col::text); g.setFont (font (13.0f, true)); g.drawText (toastText, 300, 690, 580, 36, juce::Justification::centred); } };
+    root.painter = [this] (juce::Graphics& g) { g.fillAll (col::bg); paintHeader (g); paintCards (g); };
     tooltips = std::make_unique<juce::TooltipWindow> (&root, 600);
     loadUi();
     applyLanguage();
     stage.setClip (proc.getClip());
     if (auto c = proc.getClip()) { takes = { c }; }
-    constrainer.setFixedAspectRatio ((double) kDesignW / kDesignH);
-    constrainer.setSizeLimits (kDesignW / 2, kDesignH / 2, kDesignW * 2, kDesignH * 2);
+    if (! proc.isStandalone()) constrainer.setFixedAspectRatio ((double) kDesignW / kDesignH);   // the Standalone window takes any shape and can be maximised
+    constrainer.setSizeLimits (kDesignW / 2, kDesignH / 2, 4096, 2400);
     setConstrainer (&constrainer);
     setResizable (true, true);
     setSize (kDesignW, kDesignH);
@@ -128,8 +138,9 @@ MusicEditor::~MusicEditor()
 
 void MusicEditor::resized()
 {
-    root.setBounds (0, 0, kDesignW, kDesignH);
-    root.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) kDesignW));
+    const float sc = juce::jmin ((float) getWidth() / (float) kDesignW, (float) getHeight() / (float) kDesignH);
+    root.setBounds (0, 0, kDesignW, kDesignH);   // any extra room (maximised Standalone) becomes side/top margins
+    root.setTransform (juce::AffineTransform::scale (sc).translated (((float) getWidth() - kDesignW * sc) * 0.5f, ((float) getHeight() - kDesignH * sc) * 0.5f));
     layout();
 }
 
@@ -139,7 +150,8 @@ void MusicEditor::layout()
     settingsBtn.setBounds (1044, 16, 120, 32);
     cardPrompt = { 16, 76, 456, 226 };
     prompt.setBounds (32, 104, 424, 118);
-    guideBtn.setBounds (32, 232, 134, 30); surpriseBtn.setBounds (172, 232, 134, 30); advBtn.setBounds (312, 232, 144, 30);
+    guideBtn.setBounds (32, 232, 100, 30); surpriseBtn.setBounds (140, 232, 100, 30); promptsBtn.setBounds (248, 232, 100, 30); advBtn.setBounds (356, 232, 100, 30);
+    logoLink.setBounds (16, 6, 330, 56);
     cardTiming = { 16, 310, 456, 204 };
     fullBtn.setBounds (32, 338, 140, 32); loopBtn.setBounds (178, 338, 140, 32); layerBtn.setBounds (324, 338, 132, 32);
     barsSlider.setBounds (112, 380, 160, 28);
@@ -154,14 +166,15 @@ void MusicEditor::layout()
 
     stage.setBounds (488, 76, 676, 392);
     cardTransport = { 488, 478, 676, 70 };
-    rewindBtn.setBounds (504, 498, 44, 34); playBtn.setBounds (552, 498, 72, 34); stopBtn.setBounds (628, 498, 60, 34);
-    loopToggle.setBounds (704, 502, 100, 28);
-    offsetSlider.setBounds (820, 508, 150, 24);
-    gainSlider.setBounds (990, 508, 160, 24);
+    rewindBtn.setBounds (504, 508, 44, 34); playBtn.setBounds (552, 508, 72, 34); stopBtn.setBounds (628, 508, 60, 34);
+    loopToggle.setBounds (704, 511, 100, 28);
+    offsetSlider.setBounds (820, 512, 150, 24);
+    gainSlider.setBounds (990, 512, 160, 24);
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 566, 60, 32);
     folderBtn.setBounds (790, 566, 130, 32); midiBtn.setBounds (930, 566, 104, 32); stemsBtn.setBounds (1044, 566, 106, 32);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
+    toastLabel.setBounds (290, 566, 600, 40);
     if (overlay != nullptr) overlay->setBounds (root.getLocalBounds());
 }
 
@@ -172,6 +185,7 @@ void MusicEditor::applyLanguage()
     guideBtn.setButtonText (L ("Guia de prompts", "Prompt guide"));
     surpriseBtn.setButtonText (L ("Sorprendeme", "Surprise me"));
     advBtn.setButtonText (L ("Avanzado...", "Advanced..."));
+    promptsBtn.setButtonText (L ("Mis prompts", "My prompts"));
     fullBtn.setButtonText (L ("PISTA COMPLETA", "FULL TRACK")); loopBtn.setButtonText (L ("LOOP / FRASE", "LOOP / PHRASE")); layerBtn.setButtonText (L ("CAPA (pronto)", "LAYER (soon)"));
     syncToggle.setButtonText (L ("Sync DAW", "Host sync")); loopToggle.setButtonText (L ("Loop", "Loop"));
     vocalsToggle.setButtonText (L ("Voz y letra (desactivada = instrumental)", "Vocals and lyrics (off = instrumental)"));
@@ -307,7 +321,11 @@ void MusicEditor::finishBatch()
     toast (L ("Listo: arrastra la onda a tu DAW o pulsa play.", "Done: drag the waveform to your DAW or press play."));
 }
 
-void MusicEditor::toast (const juce::String& s) { toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() * 0.001 + 4.0; repaint(); }
+void MusicEditor::toast (const juce::String& s)
+{
+    toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() * 0.001 + 4.0;
+    toastLabel.setText (s, juce::dontSendNotification); toastLabel.setVisible (true); toastLabel.toFront (false);
+}
 
 void MusicEditor::startInstall (const juce::String& id)
 {
@@ -360,9 +378,13 @@ void MusicEditor::openOverlay (int which)
                 gx::uiEnglish() = settings.english(); applyLanguage(); updateEnabled();
                 juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->openOverlay (3); });
             },
-            [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->openOverlay (2); }); }));
+            [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->openOverlay (2); }); },
+            [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MusicEditor> (this)] { if (sp != nullptr) sp->resetToDefaults(); }); }));
     else if (which == 4)
         showOverlay (std::make_unique<AdvancedDialog> (gp, [this] { dirty = true; }));
+    else if (which == 5)
+        showOverlay (std::make_unique<PromptsDialog> (settings, PromptItem { juce::String(), prompt.getText(), lyrics.getText() },
+            [this] (const PromptItem& it) { prompt.setText (it.prompt, true); lyrics.setText (it.lyrics, true); dirty = true; }));
 }
 
 void MusicEditor::loadUi()
@@ -385,6 +407,25 @@ void MusicEditor::loadUi()
     if (settings.activeModel().isEmpty() || findModel (settings.activeModel()) == nullptr || ! isModelInstalled (settings, *findModel (settings.activeModel())))
         for (auto& m : catalog()) if (isModelInstalled (settings, m)) { settings.setActiveModel (m.id); break; }
     loadingUi = false;
+}
+
+void MusicEditor::resetToDefaults()
+{
+    if (generating) { toast (L ("Espera a que termine la generacion.", "Wait for the generation to finish.")); return; }
+    settings.resetAll();
+    for (auto* prm : proc.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm)) rp->setValueNotifyingHost (rp->getDefaultValue());
+    proc.ui().removeAllProperties (nullptr);
+    gp = GenParams();
+    barsLoop = 4; barsFull = 32;
+    gx::uiEnglish() = settings.english();
+    loadUi();
+    applyLanguage();
+    updateEnabled();
+    info = {};
+    overlay.reset();
+    toast (L ("Valores por defecto restaurados.", "Defaults restored."));
+    repaint();
 }
 
 void MusicEditor::saveUi()
@@ -430,7 +471,7 @@ void MusicEditor::timerCallback()
     }
     if (tick % 6 == 0) { updateEnabled(); }
     if (tick % 3 == 0 || generating) root.repaint (cardInfo.getUnion (cardTransport)); // info + meter
-    if (toastUntil > 0.0 && juce::Time::getMillisecondCounterHiRes() * 0.001 > toastUntil) { toastUntil = 0.0; toastText = {}; repaint(); }
+    if (toastUntil > 0.0 && juce::Time::getMillisecondCounterHiRes() * 0.001 > toastUntil) { toastUntil = 0.0; toastText = {}; toastLabel.setVisible (false); }
 }
 
 void MusicEditor::paintHeader (juce::Graphics& g)
@@ -451,8 +492,9 @@ void MusicEditor::paintHeader (juce::Graphics& g)
     g.setGradientFill (grad);
     g.setFont (techFont (30.0f));
     g.drawText ("MUSIC", 92, 10, 200, 40, juce::Justification::centredLeft);
-    g.setColour (col::textDim); g.setFont (font (13.0f));
-    g.drawText ("by DSK", 232, 20, 120, 28, juce::Justification::centredLeft);
+    const int nameW = juce::GlyphArrangement::getStringWidthInt (techFont (30.0f), "MUSIC");
+    g.setColour (logoHover ? col::accent : col::textDim); g.setFont (font (13.0f, logoHover));
+    g.drawText ("by DSK", 92 + nameW + 4, 22, 70, 24, juce::Justification::centredLeft);
     g.setColour (col::textDim.withAlpha (0.8f)); g.setFont (font (11.5f));
     g.drawText (L ("generador de musica con IA, local", "local AI music generator"), 92, 44, 360, 16, juce::Justification::centredLeft);
 }
@@ -479,20 +521,25 @@ void MusicEditor::paintCards (juce::Graphics& g)
                 + "   -   " + L ("duracion ", "length ") + juce::String ((int) secs / 60) + ":" + juce::String ((int) secs % 60).paddedLeft ('0', 2) + (gp.loop ? "  (loop)" : ""),
                 32, 484, 424, 20, juce::Justification::centredLeft);
     g.setFont (font (11.0f)); g.setColour (col::textDim);
-    g.drawText (L ("Inicio (compases)", "Start (bars)"), 820, 486, 150, 16, juce::Justification::centredLeft);
-    g.drawText (L ("Salida", "Output"), 990, 486, 150, 16, juce::Justification::centredLeft);
+    g.drawText (L ("Inicio (compases)", "Start (bars)"), 820, 494, 150, 16, juce::Justification::centredLeft);
+    g.drawText (L ("Salida", "Output"), 990, 494, 150, 16, juce::Justification::centredLeft);
     if (! proc.isStandalone())
     {
         g.setFont (font (12.0f));
-        g.drawText (proc.hostIsPlaying.load() ? L ("DAW reproduciendo", "DAW playing") : L ("Esperando al transporte del DAW", "Waiting for the DAW transport"), 504, 498, 190, 34, juce::Justification::centredLeft);
+        g.drawText (proc.hostIsPlaying.load() ? L ("DAW reproduciendo", "DAW playing") : L ("Esperando al transporte del DAW", "Waiting for the DAW transport"), 504, 508, 190, 34, juce::Justification::centredLeft);
     }
     // meter
     const float pk = juce::jlimit (0.0f, 1.0f, proc.peak.load() * 1.0f);
-    g.setColour (col::bgDeep); g.fillRoundedRectangle (990.0f, 538.0f, 160.0f, 5.0f, 2.5f);
-    g.setColour (pk > 0.9f ? col::danger : col::accent3); g.fillRoundedRectangle (990.0f, 538.0f, 160.0f * pk, 5.0f, 2.5f);
+    g.setColour (col::bgDeep); g.fillRoundedRectangle (990.0f, 541.0f, 160.0f, 4.0f, 2.0f);
+    g.setColour (pk > 0.9f ? col::danger : col::accent3); g.fillRoundedRectangle (990.0f, 541.0f, 160.0f * pk, 4.0f, 2.0f);
 
-    g.setColour (col::text); g.setFont (font (12.5f));
     const auto* spec = findModel (settings.activeModel());
+    if (spec != nullptr && ! spec->vocals)
+    {
+        g.setColour (col::accent); g.setFont (font (11.5f));
+        g.drawText (L ("No disponible con este modelo: elige ACE-Step 1.5 en MODELO", "Not available with this model: choose ACE-Step 1.5 under MODEL"), 120, 530, 340, 18, juce::Justification::centredRight);
+    }
+    g.setColour (col::text); g.setFont (font (12.5f));
     juce::String line1;
     if (spec == nullptr || ! isModelInstalled (settings, *spec)) line1 = L ("Aun no hay ningun modelo instalado: pulsa DESCARGAR UN MODELO.", "No model installed yet: press DOWNLOAD A MODEL.");
     else line1 = juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) + (isWorkerInstalled (settings) ? "" : "  -  " + L ("falta el motor", "engine missing"));
@@ -503,3 +550,27 @@ void MusicEditor::paintCards (juce::Graphics& g)
 }
 
 void MusicEditor::paint (juce::Graphics& g) { g.fillAll (col::bgDeep); }
+
+// Standalone: JUCE's window only shows minimise + close; add the maximise button and open at a size that fits the screen.
+void MusicEditor::parentHierarchyChanged()
+{
+    if (! proc.isStandalone()) return;
+    if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
+    {
+        w->setTitleBarButtonsRequired (juce::DocumentWindow::allButtons, false);
+        if (! sizedInWindow)
+        {
+            sizedInWindow = true;
+            float sc = 1.0f;
+            if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                sc = juce::jmin (1.0f, (float) (d->userArea.getWidth() - 40) / kDesignW, (float) (d->userArea.getHeight() - 90) / kDesignH);
+            juce::Component::SafePointer<MusicEditor> sp (this);
+            juce::MessageManager::callAsync ([sp, sc]
+            {
+                if (sp == nullptr) return;
+                sp->setSize ((int) (kDesignW * sc), (int) (kDesignH * sc));
+                if (auto* win = sp->findParentComponentOfClass<juce::DocumentWindow>()) win->centreWithSize (win->getWidth(), win->getHeight());
+            });
+        }
+    }
+}

@@ -43,6 +43,7 @@ class Settings
 public:
     Settings();
     juce::PropertiesFile& file() { return *props; }
+    void resetAll() { props->clear(); props->saveIfNeeded(); }   // back to first-run defaults (models and prompts on disk are kept)
     juce::File dataDir() const;
     juce::File modelsDir() const;
     void setModelsDir (const juce::File&);

@@ -14,18 +14,28 @@ public:
     ~MusicEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
     // used by MusicTool screenshots
     void setDemoState (const juce::String& prompt, std::shared_ptr<gx::Clip> clip);
     gx::ui::Stage& getStage() { return stage; }
-    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced
+    void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts
 
 private:
+    struct LinkArea : public juce::Component, public juce::SettableTooltipClient
+    {
+        std::function<void (bool)> onHover;
+        LinkArea() { setMouseCursor (juce::MouseCursor::PointingHandCursor); setTooltip ("www.dskmusic.com"); }
+        void mouseUp (const juce::MouseEvent& e) override { if (contains (e.getPosition())) juce::URL ("https://www.dskmusic.com").launchInDefaultBrowser(); }
+        void mouseEnter (const juce::MouseEvent&) override { if (onHover) onHover (true); }
+        void mouseExit (const juce::MouseEvent&) override { if (onHover) onHover (false); }
+    };
     struct Root : public juce::Component { std::function<void (juce::Graphics&)> painter; void paint (juce::Graphics& g) override { if (painter) painter (g); } };
     void timerCallback() override;
     void applyLanguage();
     void layout();
     void loadUi();
+    void resetToDefaults();
     void saveUi();
     void startGenerate();
     void startTake();
@@ -56,7 +66,7 @@ private:
     juce::TextButton modelBtn, settingsBtn;
     // prompt card
     juce::TextEditor prompt, lyrics;
-    juce::TextButton guideBtn, surpriseBtn, advBtn, fullBtn, loopBtn, layerBtn;
+    juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, fullBtn, loopBtn, layerBtn;
     // timing card
     juce::Slider barsSlider, bpmSlider, gainSlider, offsetSlider;
     juce::ComboBox sigBox, keyBox;
@@ -75,6 +85,10 @@ private:
     juce::String pendingModel;
     bool lastFailed = false;
     bool generating = false, dirty = false, loadingUi = false;
+    LinkArea logoLink;
+    bool logoHover = false;
+    juce::Label toastLabel;
+    bool sizedInWindow = false;
     juce::String info, toastText;
     double toastUntil = 0.0;
     juce::ComponentBoundsConstrainer constrainer;

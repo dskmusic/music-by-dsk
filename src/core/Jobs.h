@@ -53,8 +53,9 @@ public:
     Generator (Settings& s, const GenParams& p) : juce::Thread ("MBD generator"), settings (s), params (p) {}
     ~Generator() override { signalThreadShouldExit(); stopThread (4000); }
     void run() override;
+    void cancel();   // thread-safe: also kills the engine process, because a silent engine blocks the reader
     float progress() const;
-    juce::String phase() const { std::lock_guard<std::mutex> l (m); return phaseText; }
+    juce::String phase() const;
     const GenResult& result() const { return res; }
     std::function<void()> onFinished;     // called on the message thread
 
@@ -70,6 +71,7 @@ private:
     juce::String phaseText;
     float floor_ = 0.0f, ceil_ = 0.05f;
     double phaseStart = 0.0, estTotal = 60.0;
-    bool hasMarkers = false;
+    bool hasMarkers = false, phaseFixed = false;
+    juce::ChildProcess* active = nullptr;
 };
 }
