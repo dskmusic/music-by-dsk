@@ -178,11 +178,12 @@ static void testCatalog()
     {
         CHECK (! ids.contains (m.id)); ids.add (m.id);
         CHECK (! m.files.empty());
-        for (auto& f : m.files) { CHECK (f.sha256.length() == 64); CHECK (f.size > 1000000); CHECK (f.url.startsWith ("https://")); }
+        for (auto& f : m.files) { if (f.size > 1000000) CHECK (f.sha256.length() == 64); CHECK (f.size > 0); CHECK (f.url.startsWith ("https://")); }   // small sidecar files have no SHA, only a size check
         if (m.tier == "tool") continue;
         GenParams p; p.modelId = m.id; p.prompt = "test"; p.bars = 4; p.bpm = 100;
         auto a = Generator::buildArgs (m, p, juce::File ("/m"), "cpu", 8.0, 5, juce::File ("/o.wav"));
         CHECK (a.contains ("--backend") && a.contains ("cpu") && a.contains ("--out"));
+        if (m.family == "yue2") { const auto j = a.joinIntoString (" "); CHECK (j.contains ("semantic_max_tokens=") && j.contains ("style=") && j.contains ("yue2.model_gguf") && a.contains ("[instrumental]")); }
         if (m.family == "ace_step") { CHECK (a.joinIntoString (" ").contains ("keyscale=")); CHECK (a.joinIntoString (" ").contains ("timesignature=4")); CHECK (a.joinIntoString (" ").contains ("bpm=100")); CHECK (a.contains ("[Instrumental]")); CHECK (a[a.indexOf ("--text") + 1].contains ("100 BPM")); }
         p.vocals = true; p.lyrics = "la la";
         if (m.family == "ace_step") CHECK (Generator::buildArgs (m, p, juce::File ("/m"), "cpu", 8.0, 5, juce::File ("/o.wav")).contains ("la la"));
@@ -397,6 +398,7 @@ static int cmdGenerate (const juce::String& id, const juce::File& models, const 
 {
     Settings st; st.setModelsDir (models);
     GenParams p; p.modelId = id; p.prompt = prompt; p.bars = bars; p.bpm = bpm; p.backend = backend; p.loop = true;
+    p.lyrics = juce::SystemStats::getEnvironmentVariable ("MBD_LYRICS", {}); p.vocals = p.lyrics.isNotEmpty();   // e.g. for YuE2
     Generator gen (st, p);
     gen.startThread();
     juce::String last;

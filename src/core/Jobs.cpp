@@ -119,7 +119,8 @@ double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
 double Generator::minSeconds (const ModelSpec& m)
 {
     if (m.family == "ace_step") return 10.0;
-    if (m.family == "stable_audio") return 8.0;   // measured: 4.7 s = noise, 5.5 s and up = clean; 8 s leaves a margin
+    if (m.family == "stable_audio") return 8.0;
+    if (m.family == "yue2") return 8.0;          // its semantic stream has a 200-token minimum (25 tokens per second)   // measured: 4.7 s = noise, 5.5 s and up = clean; 8 s leaves a margin
     return 4.0;
 }
 
@@ -180,6 +181,16 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()), "--num-inference-steps", juce::String (juce::jmax (1, p.steps)) });
         if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
         if (p.sampler == "euler") ro ("sampler_mode", "euler");
+    }
+    else if (m.family == "yue2")   // YuE2: lyrics + style -> a song with vocals; length is capped through the semantic token budget
+    {
+        a.addArray ({ "--lyrics", (p.vocals && p.lyrics.trim().isNotEmpty()) ? p.lyrics.trim() : juce::String ("[instrumental]"),
+                      "--session-option", "yue2.model_gguf=yue2-3b-q4_0.gguf", "--session-option", "yue2.vae_gguf=yue2-vae-f16.gguf" });
+        ro ("style", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()) + (p.vocals ? juce::String() : juce::String (", instrumental")));
+        ro ("cot", "off");
+        ro ("seed", juce::String (seed));
+        ro ("semantic_max_tokens", juce::String (juce::jmax (200, (int) std::ceil (seconds * 25.0))));   // measured: 500 tokens = 20 s
+        ro ("num_inference_steps", juce::String (juce::jmax (1, p.steps)));
     }
     else   // magenta_realtime_2: text style prompt, instrumental only; every option is a request option (see its docs)
     {
@@ -330,10 +341,25 @@ void Generator::run()
         {
             if (looksBroken (r.raw) && ! threadShouldExit())
             {
-                { std::lock_guard<std::mutex> l (m); phaseFixed = true; phaseText = L ("La salida salio saturada: reintentando con mas duracion...", "The output came out saturated: retrying with a longer duration..."); }
+                bool fixed = false;
                 GenResult r2; bool oom2 = false;
-                if (runOnce (order[i], seed + 1, r2, oom2, 1.7) && ! looksBroken (r2.raw)) { r = std::move (r2); r.note = L ("Reintentado automaticamente con mas duracion (la primera salida era ruido).", "Retried automatically with a longer duration (the first output was noise)."); }
-                else r.note = L ("Aviso: la salida parece saturada o con ruido; prueba con mas compases u otra semilla.", "Warning: the output looks saturated or noisy; try more bars or another seed.");
+                if (order[i] != "cpu")   // some GPUs return garbage for some models (YuE2 on Turing): the CPU is the reference
+                {
+                    { std::lock_guard<std::mutex> l (m); phaseFixed = true; phaseText = L ("La GPU ha dado un audio roto: repitiendo en la CPU...", "The GPU gave broken audio: repeating on the CPU..."); }
+                    if (runOnce ("cpu", seed, r2, oom2) && ! looksBroken (r2.raw))
+                    {
+                        r = std::move (r2); fixed = true;
+                        if (pref == "auto" && spec != nullptr) settings.setGpuFailed (spec->id, true);
+                        r.note = L ("La GPU daba un audio roto con este modelo: se uso la CPU y se recordara.", "The GPU gave broken audio with this model: the CPU was used and will be remembered.");
+                    }
+                }
+                if (! fixed && ! threadShouldExit())
+                {
+                    { std::lock_guard<std::mutex> l (m); phaseFixed = true; phaseText = L ("La salida salio saturada: reintentando con mas duracion...", "The output came out saturated: retrying with a longer duration..."); }
+                    GenResult r3; bool oom3 = false;
+                    if (runOnce ("cpu", seed + 1, r3, oom3, 1.7) && ! looksBroken (r3.raw)) { r = std::move (r3); r.note = L ("Reintentado automaticamente con mas duracion (la primera salida era ruido).", "Retried automatically with a longer duration (the first output was noise)."); }
+                    else r.note = L ("Aviso: la salida parece saturada o con ruido; prueba con mas compases u otra semilla.", "Warning: the output looks saturated or noisy; try more bars or another seed.");
+                }
             }
             { std::lock_guard<std::mutex> l (m); phaseText = L ("Ajustando al tempo y los compases...", "Fitting to your tempo and bars..."); floor_ = ceil_ = 0.995f; }
             dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;

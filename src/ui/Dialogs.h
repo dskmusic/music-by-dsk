@@ -198,8 +198,8 @@ public:
         const auto p = panel();
         changeBtn.setBounds (p.getRight() - 190, p.getY() + 62, 170, 28);
         stopBtn.setBounds (p.getRight() - 190, p.getBottom() - 46, 170, 28);
-        int y = p.getY() + 150;
-        for (auto& b : btns) { b->setBounds (p.getRight() - 236, y + 15, 190, 34); y += 70; }
+        int y = p.getY() + 138;
+        for (auto& b : btns) { b->setBounds (p.getRight() - 236, y + 12, 190, 34); y += 64; }
     }
 
     void paint (juce::Graphics& g) override
@@ -223,25 +223,25 @@ public:
                     p.getX() + 20, p.getY() + 116, p.getWidth() - 40, 18, juce::Justification::centredLeft);
 
         const bool bigRam = juce::SystemStats::getMemorySizeInMegabytes() >= 14000;
-        int y = p.getY() + 150;
+        int y = p.getY() + 138;
         for (auto& m : catalog())
         {
-            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 64.0f);
+            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 58.0f);
             drawPanel (g, r, 7.0f, true);
             const bool active = settings.activeModel() == m.id, inst = isModelInstalled (settings, m);
             g.setColour (m.tier == "light" ? col::accent3 : m.tier == "tool" ? col::accent2 : col::accent);
-            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 8, 4.0f, 48.0f, 2.0f);
+            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 6, 4.0f, 46.0f, 2.0f);
             g.setColour (col::text); g.setFont (font (14.5f, true));
-            g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 4, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
+            g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 3, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
             const bool rec = (m.id == "magenta-small" && ! bigRam) || (m.id == "ace-turbo" && bigRam);
-            if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 4, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
+            if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 3, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
             g.setColour (col::textDim); g.setFont (font (11.5f));
-            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 24, (int) r.getWidth() - 260, 18, juce::Justification::topLeft, 1, 0.8f);
+            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 21, (int) r.getWidth() - 260, 18, juce::Justification::topLeft, 1, 0.8f);
             g.setColour (col::text.withAlpha (0.75f)); g.setFont (font (11.0f));
             g.drawText (L ("Disco ", "Disk ") + (m.diskGB < 0.1 ? juce::String (juce::roundToInt (m.diskGB * 1024.0)) + " MB" : juce::String (m.diskGB, 1) + " GB") + "  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  VRAM " + juce::String (m.vramGB, 0) + " GB  |  "
                          + juce::String (m.cpuSlowdown, 1) + "x CPU / " + juce::String (m.gpuSlowdown, 1) + "x GPU  |  " + (m.vocals ? L ("voz opcional", "vocals") : L ("instrumental", "instrumental")) + "  |  " + juce::String (m.licence).upToFirstOccurrenceOf (" (", false, false),
-                         (int) r.getX() + 26, (int) r.getY() + 44, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
-            (void) inst; y += 70;
+                         (int) r.getX() + 26, (int) r.getY() + 39, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
+            (void) inst; y += 64;
         }
         const auto st = getState();
         if (isBusy() || st.failed)
@@ -773,11 +773,11 @@ public:
               L ("Como plugin, el tempo y el compás vienen del DAW (activa «Sync DAW»). En el Standalone eliges el tempo con el control Tempo. Los modelos no siguen el BPM al pie de la letra, así que al terminar la app mide el tempo real, lo ajusta a tu rejilla y recorta a compases exactos. Si la música no tiene un pulso claro (ambiente, pads), solo se recorta. La reproducción va anclada al transporte del DAW; «Inicio (compases)» coloca el clip en la línea de tiempo.",
                  "As a plugin, tempo and time signature come from the DAW (enable \"Host sync\"). In the Standalone you set the tempo with the Tempo control. Models do not follow the BPM exactly, so when it finishes the app measures the real tempo, stretches it onto your grid and trims it to exact bars. If the music has no clear pulse (ambient, pads) it is only trimmed. Playback is locked to the DAW transport; \"Start (bars)\" places the clip on the timeline.") },
             { L ("MODELOS Y VELOCIDAD", "MODELS AND SPEED"),
-              L ("Magenta RealTime 2 Small y Stable Audio 3 Small: ligeros, solo instrumentales, muy rápidos incluso en una GTX 1650 (en esa tarjeta genera más rápido que tiempo real). ACE-Step 1.5 Turbo: más calidad, admite voz y letra, pero es pesado: con menos de 8 GB de VRAM se ejecuta en CPU (unas 6 veces la duración de la música). El cómputo es automático: usa la GPU y, si no cabe o falla, pasa a la CPU. Puedes forzarlo en Ajustes. Los modelos se descargan una vez, con reanudación y verificación; los comparten el plugin y el Standalone.",
-                 "Magenta RealTime 2 Small and Stable Audio 3 Small: light, instrumental only, very fast even on a GTX 1650 (on that card it renders faster than real time). ACE-Step 1.5 Turbo: higher quality, supports vocals and lyrics, but heavy: with less than 8 GB of VRAM it runs on the CPU (about 6 times the length of the music). Compute is automatic: it uses the GPU and falls back to the CPU if it does not fit or fails. You can force it in Settings. Models download once, with resume and verification, and are shared by the plugin and the Standalone.") },
+              L ("Magenta RealTime 2 Small y Stable Audio 3 Small: ligeros, solo instrumentales, muy rápidos incluso en una GTX 1650 (en esa tarjeta genera más rápido que tiempo real). YuE2 3B: canciones completas con voz (necesita letra; en una GTX 1650 se ejecuta en CPU, unas 11 veces la duración). ACE-Step 1.5 Turbo: más calidad, admite voz y letra, pero es pesado: con menos de 8 GB de VRAM se ejecuta en CPU (unas 6 veces la duración de la música). El cómputo es automático: usa la GPU y, si no cabe o falla, pasa a la CPU. Puedes forzarlo en Ajustes. Los modelos se descargan una vez, con reanudación y verificación; los comparten el plugin y el Standalone.",
+                 "Magenta RealTime 2 Small and Stable Audio 3 Small: light, instrumental only, very fast even on a GTX 1650 (on that card it renders faster than real time). YuE2 3B: full songs with vocals (needs lyrics; on a GTX 1650 it runs on the CPU, about 11 times the length). ACE-Step 1.5 Turbo: higher quality, supports vocals and lyrics, but heavy: with less than 8 GB of VRAM it runs on the CPU (about 6 times the length of the music). Compute is automatic: it uses the GPU and falls back to the CPU if it does not fit or fails. You can force it in Settings. Models download once, with resume and verification, and are shared by the plugin and the Standalone.") },
             { L ("VOZ Y LETRA", "VOCALS AND LYRICS"),
-              L ("Están desactivadas por defecto (instrumental). Solo se pueden activar con ACE-Step 1.5: elige ese modelo arriba, marca «Voz y letra» y escribe la letra (una línea por verso, con [verse], [chorus]...). Elige el idioma de la voz en Avanzado. «Letras / ampliar» abre un editor grande con etiquetas de sección ([intro], [verse], [chorus]...), una estructura típica y tu biblioteca de letras (guardar, cargar, editar, borrar, importar y exportar). Con ACE-Step, la tonalidad «Auto» elige una según la semilla (así el modelo respeta el tempo y va más rápido).",
-                 "They are off by default (instrumental). They can only be enabled with ACE-Step 1.5: choose that model at the top, tick \"Vocals and lyrics\" and write the lyrics (one line per verse, with [verse], [chorus]...). Choose the vocal language in Advanced. \"Lyrics / expand\" opens a large editor with section tags ([intro], [verse], [chorus]...), a typical structure and your lyrics library (save, load, edit, delete, import and export). With ACE-Step, key \"Auto\" picks one from the seed (that makes the model follow the tempo exactly and run faster).") },
+              L ("Están desactivadas por defecto (instrumental). Solo se pueden activar con ACE-Step 1.5 o YuE2 3B: elige uno de esos modelos arriba, marca «Voz y letra» y escribe la letra (una línea por verso, con [verse], [chorus]...). Elige el idioma de la voz en Avanzado. «Letras / ampliar» abre un editor grande con etiquetas de sección ([intro], [verse], [chorus]...), una estructura típica y tu biblioteca de letras (guardar, cargar, editar, borrar, importar y exportar). Con ACE-Step, la tonalidad «Auto» elige una según la semilla (así el modelo respeta el tempo y va más rápido).",
+                 "They are off by default (instrumental). They can only be enabled with ACE-Step 1.5 or YuE2 3B: choose one of those models at the top, tick \"Vocals and lyrics\" and write the lyrics (one line per verse, with [verse], [chorus]...). Choose the vocal language in Advanced. \"Lyrics / expand\" opens a large editor with section tags ([intro], [verse], [chorus]...), a typical structure and your lyrics library (save, load, edit, delete, import and export). With ACE-Step, key \"Auto\" picks one from the seed (that makes the model follow the tempo exactly and run faster).") },
             { L ("CAPA: UNA LÍNEA NUEVA SOBRE TU CLIP", "LAYER: A NEW LINE OVER YOUR CLIP"),
               L ("Con ACE-Step y un clip generado, pulsa CAPA, elige la pista (bajo, batería, guitarra, teclado, sintetizador, cuerdas...) y describe lo que quieres, por ejemplo «warm sub bass, simple root notes». La capa se genera con la misma duración y el mismo tempo que el clip y aparece como otra versión (T1 = original, T2 = capa). Arrástrala al DAW en otra pista. Es una función experimental: unas pistas salen mejor que otras.",
                  "With ACE-Step and a generated clip, press LAYER, choose the track (bass, drums, guitar, keyboard, synth, strings...) and describe what you want, for example \"warm sub bass, simple root notes\". The layer is generated with the same length and tempo as the clip and appears as another take (T1 = original, T2 = layer). Drag it onto another DAW track. It is experimental: some tracks work better than others.") },
@@ -802,6 +802,9 @@ public:
             { L ("CRÉDITOS", "CREDITS"),
               L ("Music by DSK es software libre (GPLv3) de DSK Music — www.dskmusic.com. Motor: audio.cpp (Apache-2.0). Modelos: ACE-Step 1.5 (MIT) y Magenta RealTime 2 de Google (CC-BY-4.0). Más detalles en Ajustes.",
                  "Music by DSK is free software (GPLv3) by DSK Music — www.dskmusic.com. Engine: audio.cpp (Apache-2.0). Models: ACE-Step 1.5 (MIT) and Google Magenta RealTime 2 (CC-BY-4.0). More details in Settings.") },
+            { L ("NOTA SOBRE LICENCIAS DE LOS MODELOS", "NOTE ON MODEL LICENCES"),
+              L ("Cada modelo se descarga de Internet y conserva su propia licencia. YuE2 3B tiene licencia CC-BY-NC-4.0: solo permite uso NO comercial. Stable Audio 3 se usa bajo la Stability AI Community License (gratis por debajo de 1 M$ de ingresos anuales). Magenta RealTime 2 es CC-BY-4.0 (exige atribución) y ACE-Step 1.5 es MIT. Revisa la licencia del modelo que uses antes de publicar o vender música generada con él.",
+                 "Each model is downloaded from the Internet and keeps its own licence. YuE2 3B is licensed CC-BY-NC-4.0: it only allows NON-commercial use. Stable Audio 3 is used under the Stability AI Community License (free below 1 M$ annual revenue). Magenta RealTime 2 is CC-BY-4.0 (attribution required) and ACE-Step 1.5 is MIT. Check the licence of the model you use before releasing or selling music made with it.") },
         };
     }
     void resized() override { Overlay::resized(); view.setBounds (panel().reduced (24, 0).withTrimmedTop (56).withTrimmedBottom (16)); content.setWidth (juce::jmax (300, view.getMaximumVisibleWidth() - 4)); }

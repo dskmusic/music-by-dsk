@@ -52,6 +52,7 @@ Built-in help (English / Español), a maximisable window, and a *Restore default
 | **Stable Audio 3 Small** | light, instrumental, loops and samples | 1.6 GB | 4 GB RAM, any GPU or CPU | Stability AI Community License |
 | **Stable Audio 3 Medium** | instrumental, more detail | 3.4 GB | 8 GB RAM | Stability AI Community License |
 | **ACE-Step 1.5 Turbo** (q8) | high quality, optional vocals | 6.2 GB | 12 GB RAM; 8 GB VRAM for GPU, otherwise CPU | MIT |
+| **YuE2 3B** | full songs with vocals (needs lyrics) | 2.8 GB | 8 GB RAM; runs on CPU on small GPUs | CC-BY-NC-4.0 |
 | **ACE-Step 1.5 Turbo** (bf16) | maximum quality | 10.1 GB | 16 GB RAM | MIT |
 
 Measured on a GTX 1650 (4 GB) with an i5-9400F (your numbers will differ):

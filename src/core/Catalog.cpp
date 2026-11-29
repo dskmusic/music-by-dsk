@@ -5,6 +5,7 @@ namespace gx
 static const juce::String kHfAce = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/ACE-Step1.5-GGUF/turbo/";
 static const juce::String kHfStem = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/HTDemucs-6stems-GGUF/";
 static const juce::String kHfSa = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/";
+static const juce::String kHfYue = "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/main/";
 static const juce::String kHfMag = "https://huggingface.co/audio-cpp/Magenta-RealTime-2-GGUF/resolve/main/";
 
 const std::vector<ModelSpec>& catalog()
@@ -57,6 +58,19 @@ const std::vector<ModelSpec>& catalog()
           "MIT (ACE-Step)",
           { { kHfAce + "ace-step-1.5-turbo-bf16.gguf", "ace-step-1.5-turbo-bf16.gguf", "7aa8cc911bb7e47647bba619cf25afc22a42e35c568a102cd9a3b28a54b94013", 10090406336 } },
           "", 10.1, 16.0, 12.0, 8.0, 2.0, true, 300 },
+
+        { "yue2-q4", "yue2", "quality",
+          "YuE2 3B (canciones con voz)", "YuE2 3B (songs with vocals)",
+          "Canciones completas con voz y letra (el modelo que usa Minimal Composer). Necesita letra y un estilo; no sirve para instrumentales puros.",
+          "Full songs with vocals and lyrics (the model Minimal Composer uses). Needs lyrics and a style; not for pure instrumentals.",
+          "CC-BY-NC-4.0",
+          { { kHfYue + "yue2-3b-q4_0.gguf", "yue2-3b-q4_0.gguf", "b80215b59a7fe41a4c76b6163c0ae1031672f892b5951d66fefaa2053a815029", 2665641504 },
+            { kHfYue + "yue2-vae-f16.gguf", "yue2-vae-f16.gguf", "d4f4a05d8f291ae820cd1e43609da3fa91b56465810091a2b08c3350b751719d", 265218656 },
+            { kHfYue + "sidecars/yue2-generation-config.json", "sidecars/yue2-generation-config.json", "", 466 },
+            { kHfYue + "sidecars/yue2-model-config.json", "sidecars/yue2-model-config.json", "", 959 },
+            { kHfYue + "sidecars/yue2-qwen.tiktoken", "sidecars/yue2-qwen.tiktoken", "b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186", 2561218 },
+            { kHfYue + "sidecars/yue2-vae-config.json", "sidecars/yue2-vae-config.json", "", 1378 } },
+          "", 2.8, 8.0, 4.0, 10.8, 1.2, true, 180 },   // CPU measured (10 s in 108 s); on a GTX 1650 (Turing) the GPU output is garbage -> auto fallback to CPU
 
         { "stems6", "htdemucs_6stems", "tool",
           "Separador de stems (opcional)", "Stem separator (optional)",

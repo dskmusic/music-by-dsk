@@ -236,7 +236,7 @@ void MusicEditor::layout()
     for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 80 + (int) i * 84, cardStems.getY() + 15, 78, 30);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
-    toastLabel.setBounds (578, 222, 496, 48);   // centre of the waveform screen (488..1164 x 76..416)
+    toastLabel.setBounds (578, 350, 496, 40);   // low on the waveform screen (488..1164 x 76..416): visible but covers little of the wave
     if (overlay != nullptr) overlay->setBounds (root.getLocalBounds());
 }
 
