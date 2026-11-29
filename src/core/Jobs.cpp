@@ -220,11 +220,7 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     {
         oom = tail.containsIgnoreCase ("OutOfDeviceMemory") || tail.containsIgnoreCase ("failed to allocate") || tail.containsIgnoreCase ("out of memory");
         r.error = tail.trim().isNotEmpty() ? tail.trim().getLastCharacters (500) : L ("El motor termino con error.", "The engine exited with an error.");
-        settings.dataDir().getChildFile ("last-generation.log").replaceWithText (args.joinIntoString (" ") + "
-
-exit code " + juce::String (code) + "
-
-" + tail);
+        settings.dataDir().getChildFile ("last-generation.log").replaceWithText (args.joinIntoString (" ") + "\n\nexit code " + juce::String (code) + "\n\n" + tail);
         return false;
     }
     juce::AudioFormatManager fm; fm.registerBasicFormats();

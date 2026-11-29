@@ -278,8 +278,7 @@ void MusicEditor::onTakeDone()
     {
         lastFailed = ! r.cancelled;
         info = r.cancelled ? L ("Generacion cancelada.", "Generation cancelled.")
-                           : L ("Error del motor (detalles en el registro): ", "Engine error (details in the log): ") + r.error.replaceCharacters ("
-", "  ").trim().substring (0, 150);
+                           : L ("Error del motor (detalles en el registro): ", "Engine error (details in the log): ") + r.error.replaceCharacters ("\r\n", "  ").trim().substring (0, 150);
         generator.reset(); generating = false; stage.setBusy (false); updateEnabled(); repaint();
         return;
     }
