@@ -36,7 +36,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     addAndMakeVisible (root);
     for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &fullBtn, &loopBtn, &layerBtn,
                                                               &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &syncToggle, &loopToggle, &vocalsToggle,
-                                                              &generateBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
+                                                              &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
 
@@ -82,6 +82,8 @@ MusicEditor::MusicEditor (MusicProcessor& p)
         const auto& ex = guideExamples();
         prompt.setText (juce::String::fromUTF8 (ex[(size_t) juce::Random::getSystemRandom().nextInt ((int) ex.size())]), true);
     };
+    logBtn.getProperties().set ("small", true);
+    logBtn.onClick = [this] { auto f = settings.dataDir().getChildFile ("last-generation.log"); if (f.existsAsFile()) f.startAsProcess(); };
     generateBtn.onClick = [this] { if (generating) return; startGenerate(); };
     playBtn.onClick = [this] { proc.standalonePlaying = ! proc.standalonePlaying.load(); };
     stopBtn.onClick = [this] { proc.standalonePlaying = false; proc.rewindRequest = true; };
@@ -159,6 +161,7 @@ void MusicEditor::layout()
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 566, 60, 32);
     folderBtn.setBounds (790, 566, 130, 32); midiBtn.setBounds (930, 566, 104, 32); stemsBtn.setBounds (1044, 566, 106, 32);
     cardInfo = { 488, 614, 676, 90 };
+    logBtn.setBounds (1040, 620, 112, 24);
     if (overlay != nullptr) overlay->setBounds (root.getLocalBounds());
 }
 
@@ -174,6 +177,7 @@ void MusicEditor::applyLanguage()
     vocalsToggle.setButtonText (L ("Voz y letra (desactivada = instrumental)", "Vocals and lyrics (off = instrumental)"));
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
     playBtn.setButtonText (L ("PLAY", "PLAY")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
+    logBtn.setButtonText (L ("Abrir registro", "Open log"));
     folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (soon)"); stemsBtn.setButtonText ("Stems (soon)");
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
@@ -216,6 +220,7 @@ void MusicEditor::updateEnabled()
     const bool hostLive = ! standalone && proc.hostHasTransport.load() && syncToggle.getToggleState();
     bpmSlider.setEnabled (! hostLive); sigBox.setEnabled (! hostLive);
     fullBtn.setToggleState (! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (gp.loop, juce::dontSendNotification);
+    logBtn.setVisible (lastFailed);
     generateBtn.setEnabled (! generating);
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? L ("GENERAR", "GENERATE") : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
@@ -271,7 +276,10 @@ void MusicEditor::onTakeDone()
     const auto& r = generator->result();
     if (! r.ok)
     {
-        info = r.cancelled ? L ("Generacion cancelada.", "Generation cancelled.") : L ("Error: ", "Error: ") + r.error;
+        lastFailed = ! r.cancelled;
+        info = r.cancelled ? L ("Generacion cancelada.", "Generation cancelled.")
+                           : L ("Error del motor (detalles en el registro): ", "Engine error (details in the log): ") + r.error.replaceCharacters ("
+", "  ").trim().substring (0, 150);
         generator.reset(); generating = false; stage.setBusy (false); updateEnabled(); repaint();
         return;
     }
@@ -285,6 +293,7 @@ void MusicEditor::onTakeDone()
     info = L ("Generado en ", "Generated in ") + juce::String (secs, 0) + " s (" + (r.backendUsed == "cpu" ? "CPU" : "GPU: " + r.backendUsed) + ")  -  "
          + (r.detectedBpm > 0 ? L ("tempo detectado ", "detected tempo ") + juce::String (r.detectedBpm, 1) + " BPM, " + L ("ajustado x", "stretched x") + juce::String (r.stretch, 3)
                               : L ("sin pulso claro: sin ajuste de tempo (solo recorte a compases)", "no clear pulse: tempo not adjusted (trimmed to bars only)"));
+    lastFailed = false;
     takes.push_back (clip);
     proc.setClip (clip); stage.setClip (clip);
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setToggleState (i + 1 == takes.size(), juce::dontSendNotification);

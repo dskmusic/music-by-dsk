@@ -61,7 +61,7 @@ private:
     juce::Slider barsSlider, bpmSlider, gainSlider, offsetSlider;
     juce::ComboBox sigBox, keyBox;
     juce::ToggleButton syncToggle, loopToggle, vocalsToggle;
-    juce::TextButton generateBtn, playBtn, stopBtn, rewindBtn, folderBtn, midiBtn, stemsBtn;
+    juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, midiBtn, stemsBtn;
     std::array<juce::TextButton, 4> takeBtns;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmAtt, gainAtt, offsetAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, loopAtt;
@@ -73,6 +73,7 @@ private:
     int takeIdx = 0, tick = 0, barsLoop = 4, barsFull = 32;
     double genStart = 0.0;
     juce::String pendingModel;
+    bool lastFailed = false;
     bool generating = false, dirty = false, loadingUi = false;
     juce::String info, toastText;
     double toastUntil = 0.0;

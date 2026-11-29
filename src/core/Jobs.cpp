@@ -143,14 +143,17 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         ro ("shift", juce::String (p.shift, 3));
         if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
     }
-    else   // magenta_realtime_2: text style prompt, instrumental only
+    else   // magenta_realtime_2: text style prompt, instrumental only; every option is a request option (see its docs)
     {
-        a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()),
-                      "--temperature", juce::String (p.temperature, 3), "--top-p", juce::String (p.topP, 3), "--top-k", juce::String (juce::jmax (1, p.topK > 0 ? p.topK : 40)) });
+        a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()) });
         ro ("duration_sec", juce::String (seconds, 2));
+        ro ("temperature", juce::String (p.temperature, 3));
+        ro ("top_k", juce::String (juce::jmax (0, p.topK > 0 ? p.topK : 40)));
+        ro ("seed", juce::String (seed));
     }
     if (m.family == "ace_step") a.addArray ({ "--duration-seconds", juce::String (seconds, 2) });
-    a.addArray ({ "--seed", juce::String (seed), "--log", "--out", out.getFullPathName() });
+    if (m.family == "ace_step") a.addArray ({ "--seed", juce::String (seed) });
+    a.addArray ({ "--log", "--out", out.getFullPathName() });
     return a;
 }
 
@@ -217,6 +220,11 @@ bool Generator::runOnce (const juce::String& backend, int seed, GenResult& r, bo
     {
         oom = tail.containsIgnoreCase ("OutOfDeviceMemory") || tail.containsIgnoreCase ("failed to allocate") || tail.containsIgnoreCase ("out of memory");
         r.error = tail.trim().isNotEmpty() ? tail.trim().getLastCharacters (500) : L ("El motor termino con error.", "The engine exited with an error.");
+        settings.dataDir().getChildFile ("last-generation.log").replaceWithText (args.joinIntoString (" ") + "
+
+exit code " + juce::String (code) + "
+
+" + tail);
         return false;
     }
     juce::AudioFormatManager fm; fm.registerBasicFormats();
