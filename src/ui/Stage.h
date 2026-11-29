@@ -21,6 +21,7 @@ public:
     std::function<juce::String()> phaseFn;
     std::function<void()> onCancel;
 
+    void refreshTexts() { cancel.setButtonText (L ("Cancelar", "Cancel")); }   // the language is known only after the editor starts
     void setBusy (bool b) { busy = b; busyStart = nowSeconds(); cancel.setVisible (b); resized(); repaint(); }
     void setClip (std::shared_ptr<Clip> c)
     {

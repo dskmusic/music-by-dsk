@@ -506,6 +506,8 @@ static int cmdMidi (const juce::File& dir, double bpm, const juce::File& out)
     return midi::writeFile (out, bass, {}, drums, bpm, 4, 4) ? 0 : 1;
 }
 
+int runFrames (const juce::File& dir, bool trailer);   // tests/Video.cpp
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -525,6 +527,7 @@ int main (int argc, char** argv)
     if (cmd == "stems" && argc > 4) return cmdStems (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]));
     if (cmd == "layer" && argc > 6) return cmdLayer (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5], argv[6], argc > 7 ? juce::String (argv[7]).getDoubleValue() : 120.0, argc > 8 ? juce::String (argv[8]).getIntValue() : 4);
     if (cmd == "midi" && argc > 4) return cmdMidi (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]).getDoubleValue(), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]));
+    if (cmd == "frames" && argc > 3) return runFrames (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]) == "trailer");
     if (cmd == "install" && argc > 3) return cmdInstall (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (cmd == "generate" && argc > 5)
         return cmdGenerate (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5],

@@ -22,6 +22,17 @@ public:
     // used by MusicTool screenshots
     void setDemoState (const juce::String& prompt, std::shared_ptr<gx::Clip> clip);
     gx::ui::Stage& getStage() { return stage; }
+    // Used only by MusicTool to render the demo video / trailer from the real editor
+    struct DemoState
+    {
+        juce::String prompt, lyricsText, phase, toastText;
+        int mode = 1, bars = 4, overlay = 0;           // mode: 0 full, 1 loop, 2 layer, 3 sample
+        double bpm = 100.0, playBeat = 0.0;
+        float progress = 0.0f;
+        bool busy = false, playing = false, voice = false;
+        juce::File stemsDir;
+    };
+    void setDemo (const DemoState&, std::shared_ptr<gx::Clip>);
     void openOverlay (int which);   // 1 guide, 2 models, 3 settings, 4 advanced, 5 my prompts, 6 help, 7 my lyrics
 
 private:
@@ -105,6 +116,8 @@ private:
     int tick = 0, barsLoop = 4, barsFull = 32;
     double genStart = 0.0;
     juce::String pendingModel;
+    int demoOverlay = 0;
+    bool demoBusy = false;
     bool lastFailed = false, layerMode = false, sampleMode = false;
     bool generating = false, dirty = false, loadingUi = false;
     LinkArea logoLink;

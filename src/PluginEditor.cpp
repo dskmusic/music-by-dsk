@@ -259,7 +259,7 @@ void MusicEditor::applyLanguage()
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
     helpBtn.setButtonText (L ("AYUDA", "HELP"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
-    stage.repaint(); repaint();
+    stage.refreshTexts(); stage.repaint(); repaint();
 }
 
 const ModelSpec* MusicEditor::sampleModel() const
@@ -717,4 +717,30 @@ void MusicEditor::mouseDown (const juce::MouseEvent& e)
     if (c == nullptr || (c != this && ! isParentOf (c))) return;
     if (auto* f = juce::Component::getCurrentlyFocusedComponent())
         if (dynamic_cast<juce::TextEditor*> (f) != nullptr && c != f && ! f->isParentOf (c)) grabKeyboardFocus();   // click outside the text box: stop typing there
+}
+
+void MusicEditor::setDemo (const DemoState& d, std::shared_ptr<Clip> clip)
+{
+    if (prompt.getText() != d.prompt) prompt.setText (d.prompt, false);
+    if (lyrics.getText() != d.lyricsText) lyrics.setText (d.lyricsText, false);
+    layerMode = d.mode == 2; sampleMode = d.mode == 3; gp.loop = d.mode != 0;
+    barsSlider.setValue (d.bars, juce::dontSendNotification);
+    auto setP = [this] (const juce::String& id, float v) { if (auto* pr = proc.apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };
+    setP (ids::bpm, (float) d.bpm); setP (ids::sync, 0.0f);
+    vocalsToggle.setToggleState (d.voice, juce::dontSendNotification);
+    if (clip != proc.getClip()) { proc.setClip (clip, false); stage.setClip (clip); proc.genTakes.clear(); if (clip != nullptr) proc.genTakes.push_back (clip); }
+    if (d.busy != demoBusy) { demoBusy = d.busy; stage.setBusy (d.busy); }
+    stage.progressFn = [p = d.progress] { return p; };
+    stage.phaseFn = [ph = d.phase] { return ph; };
+    proc.hostIsPlaying = d.playing; proc.playBeat = d.playBeat;
+    if (d.overlay != demoOverlay) { demoOverlay = d.overlay; overlay.reset(); if (d.overlay > 0) openOverlay (d.overlay); }
+    toastLabel.setText (d.toastText, juce::dontSendNotification); toastLabel.setVisible (d.toastText.isNotEmpty());
+    for (auto& c : stemChips)
+    {
+        juce::File f;
+        if (d.stemsDir != juce::File()) f = c.name == "midi" ? d.stemsDir.getSiblingFile ("demo.mid") : d.stemsDir.getChildFile (c.name + ".wav");
+        if (f != juce::File() && ! f.existsAsFile()) f = juce::File();
+        if (c.file != f) { c.file = f; c.repaint(); }
+    }
+    updateEnabled();
 }
