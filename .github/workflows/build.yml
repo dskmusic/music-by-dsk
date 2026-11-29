@@ -95,7 +95,7 @@ jobs:
             mkdir -p ~/Library/Audio/Plug-Ins/Components
             cp -R "build/Music_artefacts/Release/AU/Music by DSK.component" ~/Library/Audio/Plug-Ins/Components/
             killall -9 AudioComponentRegistrar || true
-            auval -v aumu Mmra Dskm
+            auval -v aumu Mbdk Dskm
           else
             curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
             unzip -q pv.zip
