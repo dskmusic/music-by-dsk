@@ -31,6 +31,25 @@ private:
         void mouseEnter (const juce::MouseEvent&) override { if (onHover) onHover (true); }
         void mouseExit (const juce::MouseEvent&) override { if (onHover) onHover (false); }
     };
+    struct StemChip : public juce::Component
+    {
+        juce::String name; juce::File file; juce::Colour colour; bool dragging = false;
+        void paint (juce::Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (file.existsAsFile() ? colour.withAlpha (0.22f) : gx::ui::col::panelLo); g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (file.existsAsFile() ? colour : gx::ui::col::textDim.withAlpha (0.5f)); g.drawRoundedRectangle (r, 6.0f, 1.2f);
+            g.setColour (file.existsAsFile() ? gx::ui::col::text : gx::ui::col::textDim); g.setFont (gx::ui::font (11.5f, true));
+            g.drawText (name.toUpperCase(), getLocalBounds(), juce::Justification::centred);
+        }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (! file.existsAsFile() || dragging || e.getDistanceFromDragStart() < 6) return;
+            dragging = true;
+            juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this, [this] { dragging = false; });
+        }
+        void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+    };
     struct Root : public juce::Component { std::function<void (juce::Graphics&)> painter; void paint (juce::Graphics& g) override { if (painter) painter (g); } };
     void timerCallback() override;
     void applyLanguage();
@@ -74,6 +93,8 @@ private:
     juce::ToggleButton syncToggle, loopToggle, vocalsToggle;
     juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, midiBtn, stemsBtn;
     std::array<juce::TextButton, 4> takeBtns;
+    std::array<StemChip, 6> stemChips;
+    juce::Rectangle<int> cardStems;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> bpmAtt, gainAtt, offsetAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, loopAtt;
 

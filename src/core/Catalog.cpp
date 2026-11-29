@@ -3,6 +3,7 @@
 namespace gx
 {
 static const juce::String kHfAce = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/ACE-Step1.5-GGUF/turbo/";
+static const juce::String kHfStem = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/HTDemucs-6stems-GGUF/";
 static const juce::String kHfMag = "https://huggingface.co/audio-cpp/Magenta-RealTime-2-GGUF/resolve/main/";
 
 const std::vector<ModelSpec>& catalog()
@@ -15,6 +16,14 @@ const std::vector<ModelSpec>& catalog()
           "CC-BY-4.0 (Google Magenta)",
           { { kHfMag + "magenta-rt2-small-q8_0.gguf", "magenta-rt2-small-q8_0.gguf", "0b09d7a32bbb0e389fc204dd7be996a5c908699db34fbf0b3eb42f27ae2d3d99", 1326277984 } },
           "magenta-rt2-small-q8_0.gguf", 1.3, 4.0, 2.0, 2.8, 0.6, false, 120 },
+
+        { "stems6", "htdemucs_6stems", "tool",
+          "Separador de stems (opcional)", "Stem separator (optional)",
+          "Separa un clip en 6 pistas arrastrables: bateria, bajo, voz, otros, guitarra y piano. Diminuto y rapido (HTDemucs).",
+          "Splits a clip into 6 draggable tracks: drums, bass, vocals, other, guitar and piano. Tiny and fast (HTDemucs).",
+          "MIT (Meta Demucs)",
+          { { kHfStem + "htdemucs-6stems-q8_0.gguf", "htdemucs-6stems-q8_0.gguf", "71f3d65681a25c28fbf6278fee579f810312eae47d3b26eb04bcd77c77934c0d", 42477600 } },
+          "htdemucs-6stems-q8_0.gguf", 0.04, 2.0, 1.0, 5.0, 1.9, false, 600 },
 
         { "magenta-base", "magenta_realtime_2", "light",
           "Magenta RealTime 2 Base (equilibrado)", "Magenta RealTime 2 Base (balanced)",
@@ -30,7 +39,7 @@ const std::vector<ModelSpec>& catalog()
           "High quality 48 kHz stereo, full songs. Supports vocals and lyrics (optional). Heavy: best with 8 GB VRAM, or patience on CPU.",
           "MIT (ACE-Step)",
           { { kHfAce + "ace-step-1.5-turbo-q8_0.gguf", "ace-step-1.5-turbo-q8_0.gguf", "1f0015f81c10a1182531e6207c7aeaa060b8cad3470a2f88daa3cb74ed636e63", 6185468096 } },
-          "", 6.2, 12.0, 8.0, 5.6, 1.5, true, 300 },
+          "", 6.2, 12.0, 8.0, 6.5, 1.5, true, 300 },
 
         { "ace-turbo-bf16", "ace_step", "quality",
           "ACE-Step 1.5 Turbo (maxima calidad)", "ACE-Step 1.5 Turbo (maximum quality)",

@@ -162,7 +162,7 @@ public:
         {
             auto b = std::make_unique<juce::TextButton>();
             const auto id = m.id;
-            b->onClick = [this, id] { if (isModelInstalled (settings, *findModel (id))) { useModel (id); } else install (id); };
+            b->onClick = [this, id] { const auto* ms = findModel (id); if (isModelInstalled (settings, *ms)) { if (ms->tier != "tool") useModel (id); } else install (id); };
             addAndMakeVisible (*b);
             btns.push_back (std::move (b));
         }
@@ -207,7 +207,7 @@ public:
             const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 80.0f);
             drawPanel (g, r, 7.0f, true);
             const bool active = settings.activeModel() == m.id, inst = isModelInstalled (settings, m);
-            g.setColour (m.tier == "light" ? col::accent3 : col::accent);
+            g.setColour (m.tier == "light" ? col::accent3 : m.tier == "tool" ? col::accent2 : col::accent);
             g.fillRoundedRectangle (r.getX() + 10, r.getY() + 12, 4.0f, 56.0f, 2.0f);
             g.setColour (col::text); g.setFont (font (14.5f, true));
             g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 8, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
@@ -240,8 +240,8 @@ private:
         {
             const auto& m = catalog()[i];
             const bool inst = isModelInstalled (settings, m);
-            btns[i]->setButtonText (inst ? L ("Usar este modelo", "Use this model") : L ("Descargar ", "Download ") + juce::String (m.diskGB, 1) + " GB");
-            btns[i]->setEnabled (! busy);
+            btns[i]->setButtonText (inst ? (m.tier == "tool" ? L ("Instalado", "Installed") : L ("Usar este modelo", "Use this model")) : L ("Descargar ", "Download ") + (m.diskGB < 0.1 ? juce::String (juce::roundToInt (m.diskGB * 1024.0)) + " MB" : juce::String (m.diskGB, 1) + " GB"));
+            btns[i]->setEnabled (! busy && ! (inst && m.tier == "tool"));
         }
         stopBtn.setVisible (busy);
         changeBtn.setEnabled (! busy);

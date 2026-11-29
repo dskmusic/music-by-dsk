@@ -69,7 +69,10 @@ public:
     gx::GenParams genParams;
     int genTakeIdx = 0;
     std::vector<std::shared_ptr<gx::Clip>> genTakes;
+    std::vector<std::pair<juce::String, juce::File>> stems;   // result of the last separation
+    std::shared_ptr<gx::Clip> stemsOf;
     std::unique_ptr<gx::Installer> installer;
+    std::unique_ptr<gx::StemJob> stemJob;
     std::unique_ptr<gx::Generator> generator;   // declared last: destroyed (and the engine killed) before everything it references
 
 private:

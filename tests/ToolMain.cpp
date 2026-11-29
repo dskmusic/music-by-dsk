@@ -121,10 +121,11 @@ static void testCatalog()
         CHECK (! ids.contains (m.id)); ids.add (m.id);
         CHECK (! m.files.empty());
         for (auto& f : m.files) { CHECK (f.sha256.length() == 64); CHECK (f.size > 1000000); CHECK (f.url.startsWith ("https://")); }
+        if (m.tier == "tool") continue;
         GenParams p; p.modelId = m.id; p.prompt = "test"; p.bars = 4; p.bpm = 100;
         auto a = Generator::buildArgs (m, p, juce::File ("/m"), "cpu", 8.0, 5, juce::File ("/o.wav"));
         CHECK (a.contains ("--backend") && a.contains ("cpu") && a.contains ("--out"));
-        if (m.family == "ace_step") { CHECK (a.contains ("[Instrumental]")); CHECK (a[a.indexOf ("--text") + 1].contains ("100 BPM")); }
+        if (m.family == "ace_step") { CHECK (a.joinIntoString (" ").contains ("keyscale=")); CHECK (a.joinIntoString (" ").contains ("timesignature=4")); CHECK (a.joinIntoString (" ").contains ("bpm=100")); CHECK (a.contains ("[Instrumental]")); CHECK (a[a.indexOf ("--text") + 1].contains ("100 BPM")); }
         p.vocals = true; p.lyrics = "la la";
         if (m.family == "ace_step") CHECK (Generator::buildArgs (m, p, juce::File ("/m"), "cpu", 8.0, 5, juce::File ("/o.wav")).contains ("la la"));
         CHECK (Generator::requestedSeconds (m, p) >= 4.0);
@@ -361,6 +362,25 @@ static int cmdFit (const juce::File& in, double bpm, int bars, const juce::File&
     return 0;
 }
 
+
+// MusicTool stems <clip.wav> <modelsDir> <outputDir> : real stem separation through the same code the plugin uses
+static int cmdStems (const juce::File& in, const juce::File& models, const juce::File& outDir)
+{
+    Settings st; st.setModelsDir (models); st.setOutputDir (outDir);
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (in));
+    if (rd == nullptr) { std::puts ("cannot read input"); return 1; }
+    juce::AudioBuffer<float> buf ((int) rd->numChannels, (int) rd->lengthInSamples);
+    rd->read (&buf, 0, (int) rd->lengthInSamples, 0, true, true);
+    StemJob job (st, buf, rd->sampleRate, "demo");
+    job.startThread();
+    while (job.isThreadRunning()) juce::Thread::sleep (200);
+    const auto r = job.state();
+    if (r.failed) { std::puts (("FAILED: " + r.error).toRawUTF8()); return 1; }
+    for (auto& p : r.stems) std::puts ((p.first + " -> " + p.second.getFullPathName()).toRawUTF8());
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -376,6 +396,7 @@ int main (int argc, char** argv)
         return cmdScreenshot (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc > 3 ? argv[3] : "en",
                               argc > 4 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]) : juce::File());
     if (cmd == "fit" && argc > 5) return cmdFit (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::String (argv[3]).getDoubleValue(), juce::String (argv[4]).getIntValue(), juce::File::getCurrentWorkingDirectory().getChildFile (argv[5]));
+    if (cmd == "stems" && argc > 4) return cmdStems (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]));
     if (cmd == "install" && argc > 3) return cmdInstall (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (cmd == "generate" && argc > 5)
         return cmdGenerate (argv[2], juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]), juce::File::getCurrentWorkingDirectory().getChildFile (argv[4]), argv[5],

@@ -39,6 +39,11 @@ MusicEditor::MusicEditor (MusicProcessor& p)
                                                               &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &midiBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
+    {
+        const char* names[] = { "drums", "bass", "vocals", "other", "guitar", "piano" };
+        const juce::Colour cols[] = { col::accent, col::accent3, col::accent2, juce::Colour (0xff9fb7c9), juce::Colour (0xffffcf6e), juce::Colour (0xff4fe3c1) };
+        for (size_t i = 0; i < stemChips.size(); ++i) { stemChips[i].name = names[i]; stemChips[i].colour = cols[i]; root.addAndMakeVisible (stemChips[i]); }
+    }
     root.addChildComponent (toastLabel);
     toastLabel.setInterceptsMouseClicks (false, false);
     toastLabel.setJustificationType (juce::Justification::centred);
@@ -55,7 +60,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     fullBtn.setRadioGroupId (11); loopBtn.setRadioGroupId (11);
     fullBtn.onClick = [this] { if (fullBtn.getToggleState()) setMode (false); };
     loopBtn.onClick = [this] { if (loopBtn.getToggleState()) setMode (true); };
-    layerBtn.setEnabled (false); midiBtn.setEnabled (false); stemsBtn.setEnabled (false);
+    layerBtn.setEnabled (false); midiBtn.setEnabled (false);
     for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn }) b->getProperties().set ("small", true);
     root.addAndMakeVisible (logoLink);
     logoLink.onHover = [this] (bool h) { logoHover = h; root.repaint (0, 0, 460, 64); };
@@ -99,6 +104,17 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     playBtn.onClick = [this] { proc.standalonePlaying = ! proc.standalonePlaying.load(); };
     stopBtn.onClick = [this] { proc.standalonePlaying = false; proc.rewindRequest = true; };
     rewindBtn.onClick = [this] { proc.rewindRequest = true; };
+    stemsBtn.onClick = [this]
+    {
+        auto clip = proc.getClip();
+        const auto* sp = findModel ("stems6");
+        if (clip == nullptr) { toast (L ("Genera o carga un clip primero.", "Generate or load a clip first.")); return; }
+        if (sp == nullptr || ! isModelInstalled (settings, *sp) || ! isWorkerInstalled (settings)) { toast (L ("Descarga el separador de stems (41 MB) en MODELO.", "Download the stem separator (41 MB) under MODEL.")); openOverlay (2); return; }
+        if (proc.stemJob != nullptr && ! proc.stemJob->state().done) return;
+        proc.stems.clear(); proc.stemsOf = clip;
+        proc.stemJob = std::make_unique<StemJob> (settings, clip->audio, clip->sampleRate, clip->file != juce::File() ? clip->file.getFileNameWithoutExtension() : juce::String ("clip"));
+        proc.stemJob->startThread();
+    };
     folderBtn.onClick = [this] { settings.outputDir().createDirectory(); settings.outputDir().revealToUser(); };
     for (size_t i = 0; i < takeBtns.size(); ++i)
     {
@@ -176,14 +192,16 @@ void MusicEditor::layout()
     lyrics.setBounds (32, 574, 424, 44);
     generateBtn.setBounds (16, 636, 456, 66);
 
-    stage.setBounds (488, 76, 676, 392);
-    cardTransport = { 488, 478, 676, 70 };
-    rewindBtn.setBounds (504, 508, 44, 34); playBtn.setBounds (552, 508, 72, 34); stopBtn.setBounds (628, 508, 60, 34);
-    loopToggle.setBounds (704, 511, 100, 28);
-    offsetSlider.setBounds (820, 512, 150, 24);
-    gainSlider.setBounds (990, 512, 160, 24);
-    for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 566, 60, 32);
-    folderBtn.setBounds (790, 566, 130, 32); midiBtn.setBounds (930, 566, 104, 32); stemsBtn.setBounds (1044, 566, 106, 32);
+    stage.setBounds (488, 76, 676, 340);
+    cardTransport = { 488, 426, 676, 70 };
+    rewindBtn.setBounds (504, 456, 44, 34); playBtn.setBounds (552, 456, 72, 34); stopBtn.setBounds (628, 456, 60, 34);
+    loopToggle.setBounds (704, 459, 100, 28);
+    offsetSlider.setBounds (820, 460, 150, 24);
+    gainSlider.setBounds (990, 460, 160, 24);
+    for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setBounds (504 + (int) i * 66, 506, 60, 32);
+    folderBtn.setBounds (790, 506, 130, 32); midiBtn.setBounds (930, 506, 104, 32); stemsBtn.setBounds (1044, 506, 106, 32);
+    cardStems = { 488, 548, 676, 58 };
+    for (size_t i = 0; i < stemChips.size(); ++i) stemChips[i].setBounds (cardStems.getX() + 92 + (int) i * 96, cardStems.getY() + 15, 90, 30);
     cardInfo = { 488, 614, 676, 90 };
     logBtn.setBounds (1040, 620, 112, 24);
     toastLabel.setBounds (290, 566, 600, 40);
@@ -204,7 +222,7 @@ void MusicEditor::applyLanguage()
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
     playBtn.setButtonText (proc.isStandalone() ? L ("PLAY", "PLAY") : L ("PREESC.", "PREVIEW")); stopBtn.setButtonText ("STOP"); rewindBtn.setButtonText ("|<");
     logBtn.setButtonText (L ("Abrir registro", "Open log"));
-    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (soon)"); stemsBtn.setButtonText ("Stems (soon)");
+    folderBtn.setButtonText (L ("Abrir carpeta", "Open folder")); midiBtn.setButtonText ("MIDI (soon)"); stemsBtn.setButtonText ("Stems");
     settingsBtn.setButtonText (L ("AJUSTES", "SETTINGS"));
     helpBtn.setButtonText (L ("AYUDA", "HELP"));
     for (size_t i = 0; i < takeBtns.size(); ++i) takeBtns[i].setButtonText ("T" + juce::String ((int) i + 1));
@@ -252,6 +270,7 @@ void MusicEditor::updateEnabled()
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? L ("GENERAR", "GENERATE") : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
     for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
+    stemsBtn.setEnabled (proc.getClip() != nullptr && ! (proc.stemJob != nullptr));
 }
 
 juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
@@ -420,7 +439,7 @@ void MusicEditor::loadUi()
     gp.tempoLock = (bool) t.getProperty ("tempoLock", true); gp.negative = t.getProperty ("negative", "").toString(); gp.seed = t.getProperty ("seed", -1);
     gp.backend = settings.backendPref();
     if (settings.activeModel().isEmpty() || findModel (settings.activeModel()) == nullptr || ! isModelInstalled (settings, *findModel (settings.activeModel())))
-        for (auto& m : catalog()) if (isModelInstalled (settings, m)) { settings.setActiveModel (m.id); break; }
+        for (auto& m : catalog()) if (m.tier != "tool" && isModelInstalled (settings, m)) { settings.setActiveModel (m.id); break; }
     loadingUi = false;
 }
 
@@ -484,6 +503,25 @@ void MusicEditor::timerCallback()
         const auto* s = findModel (settings.activeModel());
         if (s == nullptr || ! isModelInstalled (settings, *s) || ! isWorkerInstalled (settings)) openOverlay (2);   // first run: offer the models
     }
+    if (proc.stemJob != nullptr)
+    {
+        const auto st = proc.stemJob->state();
+        if (st.done)
+        {
+            if (st.failed) { info = L ("Error al separar stems: ", "Stem separation failed: ") + st.error.replaceCharacters ("\r\n", "  ").substring (0, 140); lastFailed = false; }
+            else { proc.stems = st.stems; toast (L ("Stems listos: arrastra cada pista a tu DAW.", "Stems ready: drag each track into your DAW.")); }
+            proc.stemJob.reset();
+        }
+    }
+    {
+        const bool mine = proc.stemsOf != nullptr && proc.stemsOf == proc.getClip();
+        for (auto& c : stemChips)
+        {
+            juce::File f;
+            if (mine) for (auto& pr : proc.stems) if (pr.first == c.name) f = pr.second;
+            if (c.file != f) { c.file = f; c.repaint(); }
+        }
+    }
     if (tick % 6 == 0) { updateEnabled(); }
     if (tick % 10 == 0 && overlay == nullptr && juce::Component::getCurrentlyFocusedComponent() == nullptr && isShowing()) grabKeyboardFocus();
     if (tick % 3 == 0 || generating) root.repaint (cardInfo.getUnion (cardTransport)); // info + meter
@@ -518,10 +556,11 @@ void MusicEditor::paintHeader (juce::Graphics& g)
 
 void MusicEditor::paintCards (juce::Graphics& g)
 {
-    for (auto r : { cardPrompt, cardTiming, cardVoice, cardTransport, cardInfo }) drawPanel (g, r.toFloat(), 8.0f);
+    for (auto r : { cardPrompt, cardTiming, cardVoice, cardTransport, cardInfo, cardStems }) drawPanel (g, r.toFloat(), 8.0f);
     auto head = [&g] (const juce::String& t, juce::Rectangle<int> r) { g.setColour (col::accent); g.setFont (techFont (12.5f)); g.drawText (t, r.getX() + 16, r.getY() + 8, 300, 20, juce::Justification::centredLeft); };
     head ("PROMPT", cardPrompt); head (L ("FORMA Y TIEMPO", "SHAPE AND TIMING"), cardTiming); head (L ("VOZ (OPCIONAL)", "VOICE (OPTIONAL)"), cardVoice);
-    head (L ("REPRODUCCION", "PLAYBACK"), cardTransport); head (L ("ESTADO", "STATUS"), cardInfo);
+    head (L ("REPRODUCCION", "PLAYBACK"), cardTransport);
+    head ("STEMS", cardStems); head (L ("ESTADO", "STATUS"), cardInfo);
     g.setColour (col::textDim); g.setFont (font (11.5f));
     g.drawText (L ("Consejo: describe estilo, ambiente e instrumentos; en ingles funciona mejor.", "Tip: describe style, mood and instruments; English works best."), 32, 270, 424, 20, juce::Justification::centredLeft);
     g.setColour (col::text); g.setFont (font (12.5f));
@@ -538,16 +577,16 @@ void MusicEditor::paintCards (juce::Graphics& g)
                 + "   -   " + L ("duracion ", "length ") + juce::String ((int) secs / 60) + ":" + juce::String ((int) secs % 60).paddedLeft ('0', 2) + (gp.loop ? "  (loop)" : ""),
                 32, 484, 424, 20, juce::Justification::centredLeft);
     g.setFont (font (11.0f)); g.setColour (col::textDim);
-    g.drawText (L ("Inicio (compases)", "Start (bars)"), 820, 494, 150, 16, juce::Justification::centredLeft);
-    g.drawText (L ("Salida", "Output"), 990, 494, 150, 16, juce::Justification::centredLeft);
+    g.drawText (L ("Inicio (compases)", "Start (bars)"), 820, 442, 150, 16, juce::Justification::centredLeft);
+    g.drawText (L ("Salida", "Output"), 990, 442, 150, 16, juce::Justification::centredLeft);
     {
         g.setFont (font (11.0f));
-        g.drawText (proc.hostIsPlaying.load() ? L ("Sonando", "Playing") : L ("Espacio = play/pausa", "Space = play/pause"), 700, 548, 200, 14, juce::Justification::centredLeft);
+        g.drawText (proc.hostIsPlaying.load() ? L ("Sonando", "Playing") : L ("Espacio = play/pausa", "Space = play/pause"), 700, 496, 200, 14, juce::Justification::centredLeft);
     }
     // meter
     const float pk = juce::jlimit (0.0f, 1.0f, proc.peak.load() * 1.0f);
-    g.setColour (col::bgDeep); g.fillRoundedRectangle (990.0f, 541.0f, 160.0f, 4.0f, 2.0f);
-    g.setColour (pk > 0.9f ? col::danger : col::accent3); g.fillRoundedRectangle (990.0f, 541.0f, 160.0f * pk, 4.0f, 2.0f);
+    g.setColour (col::bgDeep); g.fillRoundedRectangle (990.0f, 489.0f, 160.0f, 4.0f, 2.0f);
+    g.setColour (pk > 0.9f ? col::danger : col::accent3); g.fillRoundedRectangle (990.0f, 489.0f, 160.0f * pk, 4.0f, 2.0f);
 
     const auto* spec = findModel (settings.activeModel());
     if (spec != nullptr && ! spec->vocals)
@@ -560,6 +599,7 @@ void MusicEditor::paintCards (juce::Graphics& g)
     if (spec == nullptr || ! isModelInstalled (settings, *spec)) line1 = L ("Aun no hay ningun modelo instalado: pulsa DESCARGAR UN MODELO.", "No model installed yet: press DOWNLOAD A MODEL.");
     else line1 = juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) + (isWorkerInstalled (settings) ? "" : "  -  " + L ("falta el motor", "engine missing"));
     g.drawFittedText (line1, cardInfo.getX() + 16, cardInfo.getY() + 30, cardInfo.getWidth() - 32, 20, juce::Justification::centredLeft, 1);
+    if (proc.stemJob != nullptr && ! proc.stemJob->state().done) { g.setColour (col::accent); g.drawFittedText (proc.stemJob->state().phase + "  " + juce::String (juce::roundToInt (proc.stemJob->state().progress * 100.0f)) + " %", cardInfo.getX() + 16, cardInfo.getY() + 70, cardInfo.getWidth() - 32, 18, juce::Justification::centredLeft, 1); }
     g.setColour (col::textDim); g.setFont (font (12.0f));
     g.drawFittedText (info.isEmpty() ? L ("Todo se genera en tu equipo: sin nube, sin suscripcion.", "Everything is generated on your computer: no cloud, no subscription.") : info,
                       cardInfo.getX() + 16, cardInfo.getY() + 52, cardInfo.getWidth() - 32, 34, juce::Justification::topLeft, 2);

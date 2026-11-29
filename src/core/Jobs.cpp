@@ -112,6 +112,15 @@ double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
     return juce::jlimit (m.family == "ace_step" ? 10.0 : 4.0, (double) m.maxSeconds, need);   // ACE-Step refuses very short clips; the extra is trimmed away
 }
 
+// ACE-Step only follows the BPM exactly (and skips its slow "thinking" phase) when bpm, key AND time signature are all given.
+// "Auto" key therefore picks one from the seed: varied between seeds, reproducible for the same seed.
+static juce::String autoKey (int seed)
+{
+    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int k = (int) (((juce::uint32) seed * 2654435761u) >> 8) % 24;
+    return juce::String (names[k % 12]) + (k < 12 ? " major" : " minor");
+}
+
 static juce::String clean (juce::String s) { return s.replaceCharacters ("\r\n", "  ").trim(); }
 
 juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out)
@@ -124,8 +133,8 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
 
     if (m.family == "ace_step")
     {
-        caption << ", " << bpmTxt << ", " << p.num << "/" << p.den;
-        if (p.key.isNotEmpty()) caption << ", " << p.key;
+        const juce::String key = p.key.isNotEmpty() ? p.key : autoKey (seed);
+        caption << ", " << bpmTxt << ", " << p.num << "/" << p.den << ", " << key;
         if (! p.vocals) caption << ", instrumental";
         a.addArray ({ "--task-route", "text2music", "--text", caption,
                       "--lyrics", p.vocals ? p.lyrics.trim() : juce::String ("[Instrumental]"),
@@ -133,7 +142,7 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
         if (p.vocals) { a.add ("--language"); a.add (p.language); }
         ro ("bpm", juce::String (juce::roundToInt (p.bpm)));
         ro ("timesignature", juce::String (p.num));
-        if (p.key.isNotEmpty()) ro ("keyscale", p.key);
+        ro ("keyscale", key);
         ro ("use_cot_caption", "false");
         ro ("lm_temperature", juce::String (p.lmTemp, 3));
         ro ("lm_top_p", juce::String (p.topP, 3));
@@ -299,5 +308,67 @@ void Generator::run()
     }
     res = std::move (r);
     juce::MessageManager::callAsync ([cb = onFinished] { if (cb) cb(); });
+}
+
+// ============================ StemJob ============================
+void StemJob::cancel()
+{
+    signalThreadShouldExit();
+    std::lock_guard<std::mutex> l (m);
+    if (active != nullptr) active->kill();
+}
+
+bool StemJob::runOnce (const juce::String& backend, const juce::File& in, const juce::File& outDir, juce::String& err)
+{
+    const auto* spec = findModel ("stems6");
+    juce::ChildProcess cp;
+    juce::StringArray args { workerExe (settings).getFullPathName(), "--task", "sep", "--family", spec->family, "--model", modelPathArg (settings, *spec).getFullPathName(),
+                             "--backend", backend, "--audio", in.getFullPathName(), "--out-dir", outDir.getFullPathName(), "--log" };
+    if (! cp.start (args, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr)) { err = L ("No se pudo lanzar el motor.", "Could not launch the engine."); return false; }
+    { std::lock_guard<std::mutex> l (m); active = &cp; }
+    struct Release { StemJob& j; ~Release() { std::lock_guard<std::mutex> l (j.m); j.active = nullptr; } } release { *this };
+    juce::String tail; char buf[4096];
+    for (;;)
+    {
+        if (threadShouldExit()) { cp.kill(); err = L ("Cancelado.", "Cancelled."); return false; }
+        const int n = cp.readProcessOutput (buf, (int) sizeof (buf) - 1);
+        if (n > 0) tail = (tail + juce::String::fromUTF8 (buf, n)).getLastCharacters (1500);
+        else if (! cp.isRunning()) break;
+        else wait (40);
+    }
+    if (cp.getExitCode() != 0) { err = tail.trim().getLastCharacters (400); return false; }
+    return true;
+}
+
+void StemJob::run()
+{
+    auto fail = [this] (const juce::String& e) { std::lock_guard<std::mutex> l (m); st.failed = true; st.done = true; st.error = e; };
+    t0 = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    estTotal = 8.0 + 2.0 * (double) input.getNumSamples() / rate;
+    { std::lock_guard<std::mutex> l (m); st.phase = L ("Separando stems...", "Separating stems..."); }
+    const auto tmp = settings.dataDir().getChildFile ("tmp"); tmp.createDirectory();
+    const auto in = tmp.getChildFile ("stems-in.wav");
+    auto b44 = dsp::resample (input, rate, 44100.0);
+    if (b44.getNumChannels() == 1) { b44.setSize (2, b44.getNumSamples(), true); b44.copyFrom (1, 0, b44, 0, 0, b44.getNumSamples()); }
+    {
+        in.deleteFile();
+        std::unique_ptr<juce::OutputStream> os = in.createOutputStream();
+        juce::WavAudioFormat w;
+        auto wr = os != nullptr ? w.createWriterFor (os, juce::AudioFormatWriterOptions {}.withSampleRate (44100.0).withNumChannels (2).withBitsPerSample (16)) : nullptr;
+        if (wr == nullptr || ! wr->writeFromAudioSampleBuffer (b44, 0, b44.getNumSamples())) { fail (L ("No se pudo preparar el audio.", "Could not prepare the audio.")); return; }
+    }
+    const auto outDir = settings.outputDir().getChildFile (base + "-stems");
+    outDir.deleteRecursively(); outDir.createDirectory();
+    juce::String err;
+    bool ok = false;
+    const auto pref = settings.backendPref();
+    juce::StringArray order; if (pref == "cpu") order.add ("cpu"); else { order.add (defaultBackend()); order.add ("cpu"); }
+    for (auto& be : order) { if (runOnce (be, in, outDir, err)) { ok = true; break; } if (threadShouldExit()) break; }
+    in.deleteFile();
+    if (! ok) { fail (err); return; }
+    std::lock_guard<std::mutex> l (m);
+    for (auto* n : { "drums", "bass", "vocals", "other", "guitar", "piano" })
+        if (auto f = outDir.getChildFile (juce::String (n) + ".wav"); f.existsAsFile()) st.stems.push_back ({ n, f });
+    st.done = true; st.progress = 1.0f;
 }
 }
