@@ -65,6 +65,21 @@ inline const std::vector<const char*>& guideExamples()
     return v;
 }
 
+inline const std::vector<const char*>& sfxExamples()
+{
+    static const std::vector<const char*> v = {
+        "Dog barking twice, outdoors",
+        "Heavy rain on a tin roof with distant thunder",
+        "Wooden door creaking open slowly",
+        "Footsteps on gravel, steady walk",
+        "Laser blast, sci-fi, short",
+        "Crowd cheering in a stadium",
+        "Old diesel engine idling, steady, continuous",
+        "Wind howling through trees, ambience",
+    };
+    return v;
+}
+
 inline const std::vector<const char*>& sampleExamples()
 {
     static const std::vector<const char*> v = {
@@ -199,7 +214,7 @@ public:
         changeBtn.setBounds (p.getRight() - 190, p.getY() + 62, 170, 28);
         stopBtn.setBounds (p.getRight() - 190, p.getBottom() - 46, 170, 28);
         int y = p.getY() + 138;
-        for (auto& b : btns) { b->setBounds (p.getRight() - 236, y + 12, 190, 34); y += 64; }
+        for (auto& b : btns) { b->setBounds (p.getRight() - 236, y + 10, 190, 32); y += 56; }
     }
 
     void paint (juce::Graphics& g) override
@@ -226,22 +241,22 @@ public:
         int y = p.getY() + 138;
         for (auto& m : catalog())
         {
-            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 58.0f);
+            const auto r = juce::Rectangle<float> ((float) p.getX() + 20, (float) y, (float) p.getWidth() - 40, 54.0f);
             drawPanel (g, r, 7.0f, true);
             const bool active = settings.activeModel() == m.id, inst = isModelInstalled (settings, m);
             g.setColour (m.tier == "light" ? col::accent3 : m.tier == "tool" ? col::accent2 : col::accent);
-            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 6, 4.0f, 46.0f, 2.0f);
+            g.fillRoundedRectangle (r.getX() + 10, r.getY() + 6, 4.0f, 42.0f, 2.0f);
             g.setColour (col::text); g.setFont (font (14.5f, true));
             g.drawText (juce::String::fromUTF8 (settings.english() ? m.nameEn : m.nameEs) + (active ? "   [" + L ("EN USO", "IN USE") + "]" : juce::String()), (int) r.getX() + 26, (int) r.getY() + 3, (int) r.getWidth() - 260, 20, juce::Justification::centredLeft);
             const bool rec = (m.id == "magenta-small" && ! bigRam) || (m.id == "ace-turbo" && bigRam);
             if (rec) { g.setColour (col::accent2); g.setFont (font (11.0f, true)); g.drawText (L ("RECOMENDADO PARA TU PC", "RECOMMENDED FOR YOUR PC"), (int) r.getX() + 26, (int) r.getY() + 3, (int) r.getWidth() - 270, 20, juce::Justification::centredRight); }
             g.setColour (col::textDim); g.setFont (font (11.5f));
-            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 21, (int) r.getWidth() - 260, 18, juce::Justification::topLeft, 1, 0.8f);
+            g.drawFittedText (juce::String::fromUTF8 (settings.english() ? m.descEn : m.descEs), (int) r.getX() + 26, (int) r.getY() + 19, (int) r.getWidth() - 260, 18, juce::Justification::topLeft, 1, 0.8f);
             g.setColour (col::text.withAlpha (0.75f)); g.setFont (font (11.0f));
             g.drawText (L ("Disco ", "Disk ") + (m.diskGB < 0.1 ? juce::String (juce::roundToInt (m.diskGB * 1024.0)) + " MB" : juce::String (m.diskGB, 1) + " GB") + "  |  RAM " + juce::String (m.ramGB, 0) + " GB  |  VRAM " + juce::String (m.vramGB, 0) + " GB  |  "
                          + juce::String (m.cpuSlowdown, 1) + "x CPU / " + juce::String (m.gpuSlowdown, 1) + "x GPU  |  " + (m.vocals ? L ("voz opcional", "vocals") : L ("instrumental", "instrumental")) + "  |  " + juce::String (m.licence).upToFirstOccurrenceOf (" (", false, false),
-                         (int) r.getX() + 26, (int) r.getY() + 39, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
-            (void) inst; y += 64;
+                         (int) r.getX() + 26, (int) r.getY() + 36, (int) r.getWidth() - 250, 16, juce::Justification::centredLeft);
+            (void) inst; y += 56;
         }
         const auto st = getState();
         if (isBusy() || st.failed)
@@ -769,6 +784,9 @@ public:
             { L ("LOOP O PISTA COMPLETA", "LOOP OR FULL TRACK"),
               L ("LOOP / FRASE: 1 a 16 compases, pensado para tener una línea de bajo, una batería o una idea de arreglo que se repite sin cortes. PISTA COMPLETA: una pieza entera (decenas de compases); tarda más. Todo se mide en compases, no en segundos.",
                  "LOOP / PHRASE: 1 to 16 bars, meant for a bass line, a drum loop or an arrangement idea that repeats seamlessly. FULL TRACK: a whole piece (dozens of bars); it takes longer. Everything is measured in bars, not seconds.") },
+            { L ("SFX: EFECTOS DE SONIDO", "SFX: SOUND EFFECTS"),
+              L ("SFX crea efectos de sonido (un golpe, pasos, lluvia, un motor, animales, ambientes...) en lugar de música. Necesita su propio modelo, Stable Audio 3 SFX (1,6 GB), que se descarga en MODELO. La duración se elige en segundos y no hay tempo ni compases. Activa «Loop continuo» para sonidos constantes (un motor, la lluvia): el final se mezcla con el principio y se repite sin corte. No sirve para golpes sueltos como un ladrido. Escribe en inglés para mejores resultados.",
+                 "SFX makes sound effects (a hit, footsteps, rain, an engine, animals, ambiences...) instead of music. It needs its own model, Stable Audio 3 SFX (1.6 GB), downloaded under MODEL. The length is set in seconds and there is no tempo or bars. Turn on \"Continuous loop\" for steady sounds (an engine, rain): the end is blended into the start so it repeats seamlessly. It does not suit one-off hits such as a bark. Write in English for better results.") },
             { L ("TEMPO Y DAW", "TEMPO AND DAW"),
               L ("Como plugin, el tempo y el compás vienen del DAW (activa «Sync DAW»). En el Standalone eliges el tempo con el control Tempo. Los modelos no siguen el BPM al pie de la letra, así que al terminar la app mide el tempo real, lo ajusta a tu rejilla y recorta a compases exactos. Si la música no tiene un pulso claro (ambiente, pads), solo se recorta. La reproducción va anclada al transporte del DAW; «Inicio (compases)» coloca el clip en la línea de tiempo.",
                  "As a plugin, tempo and time signature come from the DAW (enable \"Host sync\"). In the Standalone you set the tempo with the Tempo control. Models do not follow the BPM exactly, so when it finishes the app measures the real tempo, stretches it onto your grid and trims it to exact bars. If the music has no clear pulse (ambient, pads) it is only trimmed. Playback is locked to the DAW transport; \"Start (bars)\" places the clip on the timeline.") },

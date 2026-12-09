@@ -14,7 +14,9 @@ Pensado para productores: sigue el tempo y el compás de tu DAW, trabaja en comp
 
 ![Music by DSK](docs/screenshots-es/result.png)
 
-> **Estado: v1.0.0.** Windows es la plataforma probada. Las versiones de macOS y Linux pasan las comprobaciones del CI (pluginval y, en macOS, `auval`) pero **no** se han probado todavía en máquinas reales.
+![Modo SFX](docs/screenshots-es/sfx.png)
+
+> **Estado: v1.1.0.** Windows es la plataforma probada. Las versiones de macOS y Linux pasan las comprobaciones del CI (pluginval y, en macOS, `auval`) pero **no** se han probado todavía en máquinas reales.
 
 ## Características
 
@@ -27,6 +29,7 @@ Pensado para productores: sigue el tempo y el compás de tu DAW, trabaja en comp
   - la carpeta de destino (se propone la del plugin o standalone, pero puedes cambiarla antes de empezar),
   - las descargas se reanudan y se verifican con SHA256.
 - **Todos los parámetros que importan:** pasos, semilla, variaciones (varias versiones seguidas), creatividad, top-p / top-k, penalización de repetición, sampler, shift, prompt negativo, idioma, computo, ajuste de tempo y crossfade del loop.
+- **SFX (novedad en 1.1.0):** un modo que crea efectos de sonido, ruidos, animales y ambientes a partir de un texto (Stable Audio 3 Small SFX). Eliges la duración en segundos y un loop continuo opcional funde el final con el principio para que los sonidos constantes (un motor, la lluvia) se repitan sin corte.
 - **Samples y loops:** un modo SAMPLE para loops y sonidos cortos y aislados (loop de batería, bajo 808, arpegio, textura) con Stable Audio 3, que sigue tu tempo con precisión.
 - **Capas sobre tu clip (experimental):** con ACE-Step eliges una pista (bajo, batería, guitarra, teclado, sintetizador, cuerdas...) y escribe una línea nueva, de la misma duración y tempo, para acompañar a tu clip.
 - **Stems y MIDI (beta):** separa un clip en 6 stems (batería, bajo, voz, otros, guitarra, piano) con un modelo diminuto de 41 MB, arrastra cada uno a tu DAW y obtén un .mid cuantizado con el bajo, los acordes y la batería (beta).
@@ -49,6 +52,7 @@ Ayuda integrada (English / Español), ventana maximizable y un botón *Restaurar
 |---|---|---|---|---|
 | **Magenta RealTime 2 Small** | ligero, instrumental | 1,3 GB | 4 GB de RAM, cualquier GPU o CPU | CC-BY-4.0 (Google Magenta) |
 | **Magenta RealTime 2 Base** | equilibrado, instrumental | 3,7 GB | 8 GB de RAM | CC-BY-4.0 |
+| **Stable Audio 3 Small SFX** | efectos de sonido (modo SFX) | 1,6 GB | 4 GB de RAM, cualquier GPU o CPU | Stability AI Community License |
 | **Stable Audio 3 Small** | ligero, instrumental, loops y samples | 1,6 GB | 4 GB de RAM, cualquier GPU o CPU | Stability AI Community License |
 | **Stable Audio 3 Medium** | instrumental, más detalle | 3,4 GB | 8 GB de RAM | Stability AI Community License |
 | **ACE-Step 1.5 Turbo** (q8) | alta calidad, voz opcional | 6,2 GB | 12 GB de RAM; 8 GB de VRAM para GPU, si no CPU | MIT |

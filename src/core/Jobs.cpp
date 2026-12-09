@@ -24,7 +24,10 @@ static juce::String curlPath()
 static juce::String sha256Of (const juce::File& f)
 {
     juce::FileInputStream in (f);
-    return in.openedOk() ? juce::SHA256 (in).toHexString() : juce::String();
+    if (! in.openedOk()) return {};
+    // JUCE's SHA256 reads its stream in tiny blocks; unbuffered that is one system call per few bytes (4 minutes for 1.6 GB). Buffer it.
+    juce::BufferedInputStream buffered (in, 8 * 1024 * 1024);
+    return juce::SHA256 (buffered).toHexString();
 }
 
 bool Installer::fetch (const Item& it, double base, double span)
@@ -109,6 +112,7 @@ void Installer::run()
 double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
 {
     if (p.route == "lego" && p.source != nullptr) return (double) p.source->getNumSamples() / p.sourceRate;   // a layer is exactly as long as its clip
+    if (p.sfx) return juce::jlimit (minSeconds (m), (double) m.maxSeconds, p.sfxSeconds + (p.sfxLoop ? 1.0 : 0.0));   // the extra second is the tail used to close the loop
     dsp::FitOptions o; o.targetBpm = p.bpm; o.num = p.num; o.den = p.den; o.bars = p.bars; o.loop = p.loop; o.tempoLock = p.tempoLock; o.crossfadeMs = p.crossfadeMs;
     const double need = dsp::requestSeconds (o);
     return juce::jlimit (minSeconds (m), (double) m.maxSeconds, need);   // the extra is trimmed away when fitting to the bars
@@ -118,6 +122,7 @@ double Generator::requestedSeconds (const ModelSpec& m, const GenParams& p)
 // "Auto" key therefore picks one from the seed: varied between seeds, reproducible for the same seed.
 double Generator::minSeconds (const ModelSpec& m)
 {
+    if (m.id == "sa3-sfx") return 2.0;           // effects can be short (the 8 s floor below is for music)
     if (m.family == "ace_step") return 10.0;
     if (m.family == "stable_audio") return 8.0;
     if (m.family == "yue2") return 8.0;          // its semantic stream has a 200-token minimum (25 tokens per second)   // measured: 4.7 s = noise, 5.5 s and up = clean; 8 s leaves a margin
@@ -145,6 +150,28 @@ static juce::String autoKey (int seed)
 }
 
 static juce::String clean (juce::String s) { return s.replaceCharacters ("\r\n", "  ").trim(); }
+
+// SFX: the first `seconds` of the render. With `loop`, the first xf samples are crossfaded (equal power) with the tail that follows the loop
+// point, so the end flows into the start when the clip repeats. ponytail: no search for the best join; another seed if a sound does not close well.
+static juce::AudioBuffer<float> sfxFit (const juce::AudioBuffer<float>& raw, double sr, double seconds, bool loop)
+{
+    const int total = raw.getNumSamples();
+    const int want = juce::jlimit (1, juce::jmax (1, total), (int) std::lround (seconds * sr));
+    juce::AudioBuffer<float> out (raw.getNumChannels(), want);
+    for (int c = 0; c < out.getNumChannels(); ++c) out.copyFrom (c, 0, raw, c, 0, want);
+    const int xf = juce::jmin ((int) (0.25 * sr), total - want, want / 2);
+    if (loop && xf > 0)
+        for (int c = 0; c < out.getNumChannels(); ++c)
+        {
+            float* d = out.getWritePointer (c); const float* s = raw.getReadPointer (c);
+            for (int i = 0; i < xf; ++i)
+            {
+                const double g = (double) i / (double) xf;
+                d[i] = (float) (s[i] * std::sin (g * juce::MathConstants<double>::halfPi) + s[want + i] * std::cos (g * juce::MathConstants<double>::halfPi));
+            }
+        }
+    return out;
+}
 
 juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, const juce::File& modelPath, const juce::String& backend, double seconds, int seed, const juce::File& out, const juce::File& sourceWav)
 {
@@ -178,7 +205,9 @@ juce::StringArray Generator::buildArgs (const ModelSpec& m, const GenParams& p, 
     }
     else if (m.family == "stable_audio")   // Stable Audio 3: text-to-music, instrumental
     {
-        a.addArray ({ "--text", caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String()), "--num-inference-steps", juce::String (juce::jmax (1, p.steps)) });
+        const juce::String text = p.sfx ? caption + (p.sfxLoop ? juce::String (", continuous, steady, seamless loop, no fade in, no fade out") : juce::String())
+                                        : caption + ", " + bpmTxt + (p.key.isNotEmpty() ? ", " + p.key : juce::String());
+        a.addArray ({ "--text", text, "--num-inference-steps", juce::String (juce::jmax (1, p.steps)) });
         if (p.negative.isNotEmpty()) ro ("negative_prompt", clean (p.negative));
         if (p.sampler == "euler") ro ("sampler_mode", "euler");
     }
@@ -362,10 +391,17 @@ void Generator::run()
                 }
             }
             { std::lock_guard<std::mutex> l (m); phaseText = L ("Ajustando al tempo y los compases...", "Fitting to your tempo and bars..."); floor_ = ceil_ = 0.995f; }
-            dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;
-            o.loop = params.loop; o.tempoLock = params.tempoLock && params.route != "lego"; o.crossfadeMs = params.crossfadeMs;
-            auto fr = dsp::fitToGrid (r.raw, r.sampleRate, o);
-            r.fitted = std::move (fr.audio); r.detectedBpm = fr.detectedBpm; r.stretch = fr.stretchRatio;
+            if (params.sfx)
+            {
+                r.fitted = sfxFit (r.raw, r.sampleRate, params.sfxSeconds, params.sfxLoop); r.detectedBpm = 0.0; r.stretch = 1.0;
+            }
+            else
+            {
+                dsp::FitOptions o; o.targetBpm = params.bpm; o.num = params.num; o.den = params.den; o.bars = params.bars;
+                o.loop = params.loop; o.tempoLock = params.tempoLock && params.route != "lego"; o.crossfadeMs = params.crossfadeMs;
+                auto fr = dsp::fitToGrid (r.raw, r.sampleRate, o);
+                r.fitted = std::move (fr.audio); r.detectedBpm = fr.detectedBpm; r.stretch = fr.stretchRatio;
+            }
             r.ok = true; break;
         }
         if (r.cancelled || threadShouldExit()) break;

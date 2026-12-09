@@ -1,4 +1,4 @@
-; Music by DSK - Inno Setup installer. Build: iscc /DAppVersion=1.0.0 /DArtDir=<artefacts\Release> installer\music.iss
+; Music by DSK - Inno Setup installer. Build: iscc /DAppVersion=1.1.0 /DArtDir=<artefacts\Release> installer\music.iss
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif

@@ -34,8 +34,8 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     gx::uiEnglish() = forcedLanguage().isNotEmpty() ? forcedLanguage() == "en" : settings.english();
     setLookAndFeel (&lnf);
     addAndMakeVisible (root);
-    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &sampleBtn, &fullBtn, &loopBtn, &layerBtn,
-                                                              &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &trackBox, &syncToggle, &loopToggle, &vocalsToggle,
+    for (auto* c : std::initializer_list<juce::Component*> { &stage, &modelBtn, &helpBtn, &settingsBtn, &prompt, &lyrics, &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &sampleBtn, &fullBtn, &loopBtn, &layerBtn, &sfxBtn,
+                                                              &barsSlider, &bpmSlider, &gainSlider, &offsetSlider, &sigBox, &keyBox, &trackBox, &syncToggle, &loopToggle, &vocalsToggle, &sfxLoopToggle,
                                                               &generateBtn, &logBtn, &playBtn, &stopBtn, &rewindBtn, &folderBtn, &stemsBtn })
         root.addAndMakeVisible (*c);
     for (auto& t : takeBtns) root.addChildComponent (t);
@@ -58,11 +58,12 @@ MusicEditor::MusicEditor (MusicProcessor& p)
 
     fullBtn.setClickingTogglesState (true); loopBtn.setClickingTogglesState (true);
     fullBtn.setRadioGroupId (11); loopBtn.setRadioGroupId (11);
-    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) { layerMode = sampleMode = false; setMode (false); } };
-    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) { layerMode = sampleMode = false; setMode (true); } };
+    fullBtn.onClick = [this] { if (fullBtn.getToggleState()) { setSfxMode (false); layerMode = sampleMode = false; setMode (false); } };
+    loopBtn.onClick = [this] { if (loopBtn.getToggleState()) { setSfxMode (false); layerMode = sampleMode = false; setMode (true); } };
     sampleBtn.setClickingTogglesState (true); sampleBtn.setRadioGroupId (11);
     sampleBtn.onClick = [this]
     {
+        if (sampleBtn.getToggleState()) setSfxMode (false);
         sampleMode = sampleBtn.getToggleState();
         if (sampleMode)
         {
@@ -86,9 +87,19 @@ MusicEditor::MusicEditor (MusicProcessor& p)
         updateEnabled(); repaint();
     };
     layerBtn.setClickingTogglesState (true); layerBtn.setRadioGroupId (11);
-    layerBtn.onClick = [this] { layerMode = layerBtn.getToggleState(); if (layerMode) sampleMode = false; if (! layerMode) fullBtn.setToggleState (! gp.loop, juce::dontSendNotification), loopBtn.setToggleState (gp.loop, juce::dontSendNotification); updateEnabled(); repaint(); };
+    layerBtn.onClick = [this] { if (layerBtn.getToggleState()) setSfxMode (false); layerMode = layerBtn.getToggleState(); if (layerMode) sampleMode = false; if (! layerMode) fullBtn.setToggleState (! gp.loop, juce::dontSendNotification), loopBtn.setToggleState (gp.loop, juce::dontSendNotification); updateEnabled(); repaint(); };
+    sfxBtn.setClickingTogglesState (true); sfxBtn.setRadioGroupId (11);
+    sfxBtn.onClick = [this]
+    {
+        if (! sfxBtn.getToggleState()) return;
+        setSfxMode (true);
+        const auto* m = findModel ("sa3-sfx");
+        if (m != nullptr && ! isModelInstalled (settings, *m))
+            toast (L ("SFX necesita el modelo Stable Audio 3 SFX (1,6 GB): descargalo en MODELO.", "SFX needs the Stable Audio 3 SFX model (1.6 GB): get it under MODEL."));
+    };
+    sfxLoopToggle.onClick = [this] { dirty = true; repaint(); };
     { const char* tr[] = { "bass", "drums", "guitar", "keyboard", "synth", "strings", "brass", "woodwinds", "percussion", "fx" }; for (int i = 0; i < 10; ++i) trackBox.addItem (tr[i], i + 1); trackBox.setSelectedId (1, juce::dontSendNotification); }
-    for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &fullBtn, &loopBtn, &layerBtn, &sampleBtn }) b->getProperties().set ("small", true);
+    for (auto* b : { &guideBtn, &surpriseBtn, &advBtn, &promptsBtn, &lyricsBtn, &fullBtn, &loopBtn, &layerBtn, &sampleBtn, &sfxBtn }) b->getProperties().set ("small", true);
     root.addAndMakeVisible (logoLink);
     logoLink.onHover = [this] (bool h) { logoHover = h; root.repaint (0, 0, 460, 64); };
     generateBtn.getProperties().set ("big", true);
@@ -124,7 +135,7 @@ MusicEditor::MusicEditor (MusicProcessor& p)
     promptsBtn.onClick = [this] { openOverlay (5); };
     surpriseBtn.onClick = [this]
     {
-        const auto& ex = sampleMode ? sampleExamples() : guideExamples();
+        const auto& ex = sfxMode ? sfxExamples() : sampleMode ? sampleExamples() : guideExamples();
         prompt.setText (juce::String::fromUTF8 (ex[(size_t) juce::Random::getSystemRandom().nextInt ((int) ex.size())]), true);
     };
     logBtn.getProperties().set ("small", true);
@@ -212,10 +223,10 @@ void MusicEditor::layout()
     guideBtn.setBounds (32, 232, 100, 30); surpriseBtn.setBounds (140, 232, 100, 30); promptsBtn.setBounds (248, 232, 100, 30); advBtn.setBounds (356, 232, 100, 30);
     logoLink.setBounds (16, 6, 330, 56);
     cardTiming = { 16, 310, 456, 204 };
-    fullBtn.setBounds (32, 338, 100, 32); loopBtn.setBounds (140, 338, 100, 32); layerBtn.setBounds (248, 338, 100, 32); sampleBtn.setBounds (356, 338, 100, 32);
+    fullBtn.setBounds (32, 338, 80, 32); loopBtn.setBounds (118, 338, 80, 32); layerBtn.setBounds (204, 338, 80, 32); sampleBtn.setBounds (290, 338, 80, 32); sfxBtn.setBounds (376, 338, 80, 32);
     barsSlider.setBounds (112, 380, 160, 28);
     sigBox.setBounds (360, 380, 96, 28);
-    keyBox.setBounds (112, 416, 160, 28); trackBox.setBounds (112, 416, 160, 28);
+    keyBox.setBounds (112, 416, 160, 28); trackBox.setBounds (112, 416, 160, 28); sfxLoopToggle.setBounds (112, 416, 240, 28);
     syncToggle.setBounds (360, 416, 100, 28);
     bpmSlider.setBounds (112, 452, 344, 28);
     cardVoice = { 16, 522, 456, 104 };
@@ -249,7 +260,7 @@ void MusicEditor::applyLanguage()
     advBtn.setButtonText (L ("Avanzado...", "Advanced..."));
     promptsBtn.setButtonText (L ("Mis prompts", "My prompts"));
     lyricsBtn.setButtonText (L ("Letras / ampliar", "Lyrics / expand"));
-    fullBtn.setButtonText (L ("PISTA", "TRACK")); loopBtn.setButtonText (L ("LOOP", "LOOP")); sampleBtn.setButtonText (L ("SAMPLE", "SAMPLE")); layerBtn.setButtonText (L ("CAPA", "LAYER"));
+    fullBtn.setButtonText (L ("PISTA", "TRACK")); loopBtn.setButtonText (L ("LOOP", "LOOP")); sampleBtn.setButtonText (L ("SAMPLE", "SAMPLE")); layerBtn.setButtonText (L ("CAPA", "LAYER")); sfxBtn.setButtonText ("SFX"); sfxLoopToggle.setButtonText (L ("Loop continuo (sonidos constantes)", "Continuous loop (steady sounds)"));
     syncToggle.setButtonText (L ("Sync DAW", "Host sync")); loopToggle.setButtonText (L ("Loop", "Loop"));
     vocalsToggle.setButtonText (L ("Voz y letra (off = instrumental)", "Vocals and lyrics (off = instrumental)"));
     generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : L ("GENERAR", "GENERATE"));
@@ -267,6 +278,23 @@ const ModelSpec* MusicEditor::sampleModel() const
     for (const char* id : { "sa3-small", "sa3-medium" })
         if (const auto* m = findModel (id)) if (isModelInstalled (settings, *m)) return m;
     return nullptr;
+}
+
+void MusicEditor::setSfxMode (bool on)
+{
+    if (on == sfxMode) return;
+    if (on)
+    {
+        if (gp.loop) barsLoop = (int) barsSlider.getValue(); else barsFull = (int) barsSlider.getValue();   // remember them before the range shrinks
+        sfxMode = true; layerMode = sampleMode = false;
+        barsSlider.setRange (1, 30, 1); barsSlider.setValue (sfxSecs, juce::dontSendNotification);
+    }
+    else
+    {
+        sfxSecs = (int) barsSlider.getValue(); sfxMode = false;
+        barsSlider.setRange (1, 256, 1); barsSlider.setValue (gp.loop ? barsLoop : barsFull, juce::dontSendNotification);
+    }
+    dirty = true; updateEnabled(); repaint();
 }
 
 void MusicEditor::setMode (bool loop)
@@ -292,7 +320,7 @@ void MusicEditor::effectiveSig (int& num, int& den) const
 
 void MusicEditor::updateEnabled()
 {
-    const auto* spec = findModel (settings.activeModel());
+    const auto* spec = sfxMode ? findModel ("sa3-sfx") : findModel (settings.activeModel());   // SFX mode always uses its own model
     const bool installed = spec != nullptr && isModelInstalled (settings, *spec) && isWorkerInstalled (settings);
     const bool canVoice = spec != nullptr && spec->vocals;
     vocalsToggle.setEnabled (canVoice && ! generating);
@@ -303,17 +331,17 @@ void MusicEditor::updateEnabled()
     syncToggle.setVisible (! standalone);
     for (auto* b : { &playBtn, &stopBtn, &rewindBtn }) b->setVisible (true);   // in a plugin they preview the clip when the host is stopped
     const bool hostLive = ! standalone && proc.hostHasTransport.load() && syncToggle.getToggleState();
-    bpmSlider.setEnabled (! hostLive && ! layerMode); sigBox.setEnabled (! hostLive && ! layerMode);
+    bpmSlider.setEnabled (! hostLive && ! layerMode && ! sfxMode); sigBox.setEnabled (! hostLive && ! layerMode && ! sfxMode);
     const bool canLayer = spec != nullptr && spec->family == "ace_step" && installed && proc.getClip() != nullptr && ! generating;
     if (layerMode && ! canLayer && ! generating) layerMode = false;
     layerBtn.setEnabled (canLayer);
-    fullBtn.setToggleState (! layerMode && ! sampleMode && ! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (! layerMode && ! sampleMode && gp.loop, juce::dontSendNotification);
-    layerBtn.setToggleState (layerMode, juce::dontSendNotification); sampleBtn.setToggleState (sampleMode, juce::dontSendNotification);
-    trackBox.setVisible (layerMode); keyBox.setVisible (! layerMode);
+    fullBtn.setToggleState (! layerMode && ! sampleMode && ! sfxMode && ! gp.loop, juce::dontSendNotification); loopBtn.setToggleState (! layerMode && ! sampleMode && ! sfxMode && gp.loop, juce::dontSendNotification);
+    layerBtn.setToggleState (layerMode, juce::dontSendNotification); sampleBtn.setToggleState (sampleMode, juce::dontSendNotification); sfxBtn.setToggleState (sfxMode, juce::dontSendNotification);
+    trackBox.setVisible (layerMode); keyBox.setVisible (! layerMode && ! sfxMode); sfxLoopToggle.setVisible (sfxMode);
     barsSlider.setEnabled (! layerMode);
     logBtn.setVisible (lastFailed);
     generateBtn.setEnabled (! generating);
-    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : sampleMode ? L ("GENERAR SAMPLE", "GENERATE SAMPLE") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
+    generateBtn.setButtonText (generating ? L ("GENERANDO...", "GENERATING...") : (installed ? (layerMode ? L ("GENERAR CAPA", "GENERATE LAYER") : sfxMode ? L ("GENERAR EFECTO", "GENERATE SFX") : sampleMode ? L ("GENERAR SAMPLE", "GENERATE SAMPLE") : L ("GENERAR", "GENERATE")) : L ("ELEGIR MODELO", "GET A MODEL")));
     modelBtn.setButtonText (spec != nullptr && installed ? L ("MODELO: ", "MODEL: ") + juce::String::fromUTF8 (settings.english() ? spec->nameEn : spec->nameEs) : L ("DESCARGAR UN MODELO", "DOWNLOAD A MODEL"));
     for (size_t i = 0; i < takeBtns.size(); ++i) { takeBtns[i].setVisible (i < proc.genTakes.size() && proc.genTakes.size() > 1); }
     stemsBtn.setEnabled (proc.getClip() != nullptr && ! (proc.stemJob != nullptr));
@@ -327,7 +355,7 @@ juce::File MusicEditor::clipFileFor (const GenParams& p, int seed) const
 void MusicEditor::startGenerate()
 {
     proc.standalonePlaying = false; proc.rewindRequest = true;   // a running preview stops when a new generation starts
-    const auto* spec = findModel (settings.activeModel());
+    const auto* spec = sfxMode ? findModel ("sa3-sfx") : findModel (settings.activeModel());
     if (spec == nullptr || ! isModelInstalled (settings, *spec) || ! isWorkerInstalled (settings)) { openOverlay (2); return; }
     saveUi();
     gp.modelId = spec->id;
@@ -340,10 +368,12 @@ void MusicEditor::startGenerate()
     gp.bars = (int) barsSlider.getValue();
     gp.bpm = effectiveBpm();
     effectiveSig (gp.num, gp.den);
+    gp.sfx = sfxMode; gp.sfxLoop = sfxMode && sfxLoopToggle.getToggleState(); gp.sfxSeconds = sfxMode ? barsSlider.getValue() : 4.0;
+    if (sfxMode) gp.bars = juce::jmax (1, (int) std::ceil (gp.sfxSeconds / dsp::barSeconds (gp.bpm, gp.num, gp.den)));   // only for the clip's bookkeeping
     const auto b = settings.backendPref();
     gp.backend = b;
     const double maxBars = std::floor (spec->maxSeconds / dsp::barSeconds (gp.bpm, gp.num, gp.den) / 1.12);
-    if (gp.bars > maxBars)
+    if (! sfxMode && gp.bars > maxBars)
     {
         gp.bars = juce::jmax (1, (int) maxBars); barsSlider.setValue (gp.bars, juce::dontSendNotification);
         toast (L ("Este modelo admite como maximo ", "This model supports at most ") + juce::String (gp.bars) + L (" compases a este tempo.", " bars at this tempo."));
@@ -391,7 +421,7 @@ void MusicEditor::onTakeDone()
     }
     auto clip = std::make_shared<Clip>();
     clip->audio = r.fitted; clip->sampleRate = r.sampleRate; clip->bpm = gp.bpm; clip->bars = gp.bars; clip->num = gp.num; clip->den = gp.den;
-    clip->loop = gp.loop; clip->seed = r.seed; clip->prompt = gp.prompt;
+    clip->loop = gp.sfx ? gp.sfxLoop : gp.loop; clip->sfx = gp.sfx; clip->seed = r.seed; clip->prompt = gp.prompt;
     clip->name = (gp.route == "lego" ? "[" + gp.trackName.toUpperCase() + "] " : juce::String()) + (gp.prompt.isEmpty() ? juce::String ("Music") : gp.prompt.substring (0, 48)) + "  (seed " + juce::String (r.seed) + ")";
     clip->file = clipFileFor (gp, r.seed);
     if (! writeWav (clip->file, clip->audio, clip->sampleRate)) clip->file = juce::File();
@@ -400,6 +430,7 @@ void MusicEditor::onTakeDone()
          + (r.detectedBpm > 0 ? L ("tempo detectado ", "detected tempo ") + juce::String (r.detectedBpm, 1) + " BPM, " + L ("ajustado x", "stretched x") + juce::String (r.stretch, 3)
                               : L ("sin pulso claro: sin ajuste de tempo (solo recorte a compases)", "no clear pulse: tempo not adjusted (trimmed to bars only)"));
     lastFailed = false;
+    if (gp.sfx) info = L ("Generado en ", "Generated in ") + juce::String (secs, 0) + " s (" + (r.backendUsed == "cpu" ? "CPU" : "GPU: " + r.backendUsed) + ")  -  " + L ("efecto de ", "effect of ") + juce::String (gp.sfxSeconds, 0) + " s" + (gp.sfxLoop ? "  (loop continuo)" : "");
     if (r.note.isNotEmpty()) info += "  -  " + r.note;
     proc.genTakes.push_back (clip);
     proc.setClip (clip); stage.setClip (clip);
@@ -531,7 +562,7 @@ void MusicEditor::saveUi()
 {
     if (loadingUi) return;
     auto t = proc.ui();
-    if (gp.loop) barsLoop = (int) barsSlider.getValue(); else barsFull = (int) barsSlider.getValue();
+    if (sfxMode) sfxSecs = (int) barsSlider.getValue(); else if (gp.loop) barsLoop = (int) barsSlider.getValue(); else barsFull = (int) barsSlider.getValue();
     t.setProperty ("prompt", prompt.getText(), nullptr); t.setProperty ("lyrics", lyrics.getText(), nullptr);
     t.setProperty ("loop", gp.loop, nullptr); t.setProperty ("barsLoop", barsLoop, nullptr); t.setProperty ("barsFull", barsFull, nullptr);
     t.setProperty ("sig", sigBox.getSelectedId(), nullptr); t.setProperty ("key", keyBox.getSelectedId(), nullptr); t.setProperty ("vocals", vocalsToggle.getToggleState(), nullptr);
@@ -627,18 +658,22 @@ void MusicEditor::paintCards (juce::Graphics& g)
     head (L ("REPRODUCCION", "PLAYBACK"), cardTransport);
     head ("STEMS", cardStems); head (L ("ESTADO", "STATUS"), cardInfo);
     g.setColour (col::textDim); g.setFont (font (11.5f));
-    g.drawText (sampleMode ? L ("Sample: pide un sonido o loop aislado (ej. \"drum loop, dry, no melody\").", "Sample: ask for one isolated sound or loop (e.g. \"drum loop, dry, no melody\").")
+    g.drawText (sfxMode ? L ("SFX: describe un efecto de sonido (ej. \"perro ladrando\", \"lluvia fuerte\", \"puerta que cruje\").", "SFX: describe a sound effect (e.g. \"dog barking\", \"heavy rain\", \"creaking door\").") : sampleMode ? L ("Sample: pide un sonido o loop aislado (ej. \"drum loop, dry, no melody\").", "Sample: ask for one isolated sound or loop (e.g. \"drum loop, dry, no melody\").")
                            : L ("Consejo: describe estilo, ambiente e instrumentos; en ingles funciona mejor.", "Tip: describe style, mood and instruments; English works best."), 32, 270, 424, 20, juce::Justification::centredLeft);
     g.setColour (col::text); g.setFont (font (12.5f));
-    g.drawText (L ("Compases", "Bars"), 32, 380, 80, 28, juce::Justification::centredLeft);
+    g.drawText (sfxMode ? L ("Segundos", "Seconds") : L ("Compases", "Bars"), 32, 380, 80, 28, juce::Justification::centredLeft);
     g.drawText (L ("Compas", "Time sig."), 284, 380, 74, 28, juce::Justification::centredLeft);
-    g.drawText (layerMode ? L ("Pista", "Track") : L ("Tonalidad", "Key"), 32, 416, 80, 28, juce::Justification::centredLeft);
+    g.drawText (sfxMode ? juce::String() : layerMode ? L ("Pista", "Track") : L ("Tonalidad", "Key"), 32, 416, 80, 28, juce::Justification::centredLeft);
     g.drawText ("Tempo", 32, 452, 80, 28, juce::Justification::centredLeft);
     int num, den; effectiveSig (num, den);
     const double bpm = effectiveBpm();
-    const double secs = dsp::secondsForBars ((int) barsSlider.getValue(), bpm, num, den);
+    const double secs = sfxMode ? barsSlider.getValue() : dsp::secondsForBars ((int) barsSlider.getValue(), bpm, num, den);
     const bool hostLive = ! proc.isStandalone() && proc.hostHasTransport.load() && syncToggle.getToggleState();
     g.setColour (col::textDim); g.setFont (font (12.0f));
+    if (sfxMode)
+        g.drawText (L ("Efecto de sonido: sin tempo ni compases", "Sound effect: no tempo or bars") + "   -   " + L ("duracion ", "length ") + juce::String ((int) secs) + " s" + (sfxLoopToggle.getToggleState() ? "  (loop)" : ""),
+                    32, 484, 424, 20, juce::Justification::centredLeft);
+    else
     g.drawText ((hostLive ? L ("Sincronizado con el DAW: ", "Synced to the DAW: ") : L ("Tempo manual: ", "Manual tempo: ")) + juce::String (bpm, 1) + " BPM, " + juce::String (num) + "/" + juce::String (den)
                 + "   -   " + L ("duracion ", "length ") + juce::String ((int) secs / 60) + ":" + juce::String ((int) secs % 60).paddedLeft ('0', 2) + (gp.loop ? "  (loop)" : ""),
                 32, 484, 424, 20, juce::Justification::centredLeft);
@@ -723,6 +758,7 @@ void MusicEditor::setDemo (const DemoState& d, std::shared_ptr<Clip> clip)
 {
     if (prompt.getText() != d.prompt) prompt.setText (d.prompt, false);
     if (lyrics.getText() != d.lyricsText) lyrics.setText (d.lyricsText, false);
+    if ((d.mode == 4) != sfxMode) setSfxMode (d.mode == 4);
     layerMode = d.mode == 2; sampleMode = d.mode == 3; gp.loop = d.mode != 0;
     barsSlider.setValue (d.bars, juce::dontSendNotification);
     auto setP = [this] (const juce::String& id, float v) { if (auto* pr = proc.apvts.getParameter (id)) pr->setValueNotifyingHost (pr->convertTo0to1 (v)); };

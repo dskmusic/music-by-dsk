@@ -14,9 +14,10 @@ struct Clip
     double sampleRate = 48000.0, bpm = 120.0;
     int bars = 4, num = 4, den = 4, seed = 0;
     bool loop = true;
+    bool sfx = false;                                       // SFX clip: its length is the audio length, not a whole number of bars
     juce::String prompt, name;
     juce::File file;                    // WAV on disk (drag & drop source)
-    double lengthBeats() const { return bars * dsp::beatsPerBar (num, den); }
+    double lengthBeats() const { return sfx && sampleRate > 0.0 ? (double) audio.getNumSamples() / sampleRate * bpm / 60.0 : bars * dsp::beatsPerBar (num, den); }
 };
 
 namespace ids { inline const juce::String gain = "gain", bpm = "bpm", sync = "sync", loop = "loop", offset = "offset"; }

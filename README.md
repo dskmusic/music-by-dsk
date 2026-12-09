@@ -14,7 +14,9 @@ Made for producers: it follows your DAW's tempo and time signature, works in bar
 
 ![Music by DSK](docs/screenshots/result.png)
 
-> **Status: v1.0.0.** Windows is the tested platform. The macOS and Linux builds pass the CI checks (pluginval, and `auval` on macOS) but have **not** been tested on real machines yet.
+![SFX mode](docs/screenshots/sfx.png)
+
+> **Status: v1.1.0.** Windows is the tested platform. The macOS and Linux builds pass the CI checks (pluginval, and `auval` on macOS) but have **not** been tested on real machines yet.
 
 ## Features
 
@@ -27,6 +29,7 @@ Made for producers: it follows your DAW's tempo and time signature, works in bar
   - the destination folder (the plugin/standalone folder is suggested, but you can change it before the download starts),
   - downloads resume and are verified with SHA256.
 - **Every knob that matters:** steps, seed, variations (several takes in a row), creativity, top-p / top-k, repetition penalty, sampler, shift, negative prompt, language, compute backend, tempo lock and loop crossfade.
+- **SFX (new in 1.1.0):** a mode that makes sound effects, noises, animals and ambiences from a text prompt (Stable Audio 3 Small SFX). You set the length in seconds, and an optional continuous loop blends the end into the start so steady sounds (an engine, rain) repeat seamlessly.
 - **Samples and loops:** a SAMPLE mode for short, isolated loops and sounds (drum loop, 808 bass, arpeggio, texture) with Stable Audio 3, which follows your tempo precisely.
 - **Layers over your clip (experimental):** with ACE-Step, pick a track (bass, drums, guitar, keyboard, synth, strings...) and it writes a new line of the same length and tempo to play along with your clip.
 - **Stems and MIDI (beta):** split a clip into 6 stems (drums, bass, vocals, other, guitar, piano) with a tiny 41 MB model, drag each into your DAW, and get a quantised .mid with the bass, the chords and the drums (beta).
@@ -49,6 +52,7 @@ Built-in help (English / Español), a maximisable window, and a *Restore default
 |---|---|---|---|---|
 | **Magenta RealTime 2 Small** | light, instrumental | 1.3 GB | 4 GB RAM, any GPU or CPU | CC-BY-4.0 (Google Magenta) |
 | **Magenta RealTime 2 Base** | balanced, instrumental | 3.7 GB | 8 GB RAM | CC-BY-4.0 |
+| **Stable Audio 3 Small SFX** | sound effects (SFX mode) | 1.6 GB | 4 GB RAM, any GPU or CPU | Stability AI Community License |
 | **Stable Audio 3 Small** | light, instrumental, loops and samples | 1.6 GB | 4 GB RAM, any GPU or CPU | Stability AI Community License |
 | **Stable Audio 3 Medium** | instrumental, more detail | 3.4 GB | 8 GB RAM | Stability AI Community License |
 | **ACE-Step 1.5 Turbo** (q8) | high quality, optional vocals | 6.2 GB | 12 GB RAM; 8 GB VRAM for GPU, otherwise CPU | MIT |

@@ -43,6 +43,14 @@ const std::vector<ModelSpec>& catalog()
           { { kHfSa + "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-q8_0.gguf", "stable-audio-3-medium-q8_0.gguf", "d239eba564bd049b6fc0b103ee51cf179dc1a836ac7904c0d50088c6d45018a3", 3582601408 } },
           "stable-audio-3-medium-q8_0.gguf", 3.4, 8.0, 4.0, 8.0, 2.0, false, 120 },
 
+        { "sa3-sfx", "stable_audio", "tool",
+          "Stable Audio 3 SFX (efectos de sonido)", "Stable Audio 3 SFX (sound effects)",
+          "Para el modo SFX: efectos, ruidos, animales, ambientes y golpes a partir de texto. No sirve para musica.",
+          "For SFX mode: sound effects, noises, animals, ambiences and hits from text. Not for music.",
+          "Stability AI Community License (free below 1 M$ revenue; Powered by Stability AI)",
+          { { kHfSa + "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf", "stable-audio-3-small-sfx-q8_0.gguf", "bfe435d2c5841868a7025433929ee250e51e491be369a279f341221539c71841", 1683576512 } },
+          "stable-audio-3-small-sfx-q8_0.gguf", 1.6, 4.0, 2.0, 3.0, 0.5, false, 120 },   // speeds as Small Music (same architecture; SFX not yet measured)
+
         { "ace-turbo", "ace_step", "quality",
           "ACE-Step 1.5 Turbo (calidad)", "ACE-Step 1.5 Turbo (quality)",
           "Calidad alta, 48 kHz estereo, canciones completas. Admite voz y letra (opcional). Pesado: mejor con 8 GB de VRAM o paciencia en CPU.",

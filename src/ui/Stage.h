@@ -145,14 +145,15 @@ private:
         g.setColour (col::text); g.setFont (font (13.0f, true));
         g.drawText (clip->name, head.toNearestInt(), juce::Justification::centredLeft);
         g.setColour (col::textDim); g.setFont (font (12.0f));
-        g.drawText (juce::String (clip->bars) + L (" compases", " bars") + "  -  " + juce::String (clip->bpm, 1) + " BPM  -  " + juce::String (clip->num) + "/" + juce::String (clip->den)
-                    + (clip->loop ? "  -  loop" : ""), head.toNearestInt(), juce::Justification::centredRight);
+        g.drawText (clip->sfx ? "SFX  -  " + juce::String ((double) clip->audio.getNumSamples() / juce::jmax (1.0, clip->sampleRate), 1) + " s" + (clip->loop ? "  -  loop" : "")
+                              : juce::String (clip->bars) + L (" compases", " bars") + "  -  " + juce::String (clip->bpm, 1) + " BPM  -  " + juce::String (clip->num) + "/" + juce::String (clip->den)
+                                + (clip->loop ? "  -  loop" : ""), head.toNearestInt(), juce::Justification::centredRight);
         a.removeFromTop (6.0f);
         const float cy = a.getCentreY(), hh = a.getHeight() * 0.5f - 2.0f;
         // grid: one line per beat, strong per bar
         const int bpb = juce::jmax (1, (int) std::round (clip->lengthBeats() / juce::jmax (1, clip->bars)));
         const int beats = clip->bars * bpb;
-        for (int b = 0; b <= beats; ++b)
+        for (int b = 0; ! clip->sfx && b <= beats; ++b)
         {
             const float x = a.getX() + a.getWidth() * (float) b / (float) beats;
             const bool bar = (b % bpb) == 0;

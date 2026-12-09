@@ -34,6 +34,8 @@ struct GenParams
     std::shared_ptr<juce::AudioBuffer<float>> source;       // the clip the layer is written for
     double sourceRate = 48000.0;
     bool vocals = false, loop = true, tempoLock = true;
+    bool sfx = false, sfxLoop = false;                      // SFX mode: a sound effect of sfxSeconds, no tempo grid; sfxLoop blends the end into the start
+    double sfxSeconds = 4.0;
     int bars = 4, num = 4, den = 4, seed = -1, steps = 8, topK = 0, takes = 1;
     double bpm = 120.0, guidance = 1.0, lmTemp = 0.85, topP = 0.9, lmRep = 1.0, shift = 1.0, temperature = 1.0, crossfadeMs = 60.0;
 };

@@ -26,7 +26,7 @@ public:
     struct DemoState
     {
         juce::String prompt, lyricsText, phase, toastText;
-        int mode = 1, bars = 4, overlay = 0;           // mode: 0 full, 1 loop, 2 layer, 3 sample
+        int mode = 1, bars = 4, overlay = 0;           // mode: 0 full, 1 loop, 2 layer, 3 sample, 4 sfx
         double bpm = 100.0, playBeat = 0.0;
         float progress = 0.0f;
         bool busy = false, playing = false, voice = false;
@@ -81,6 +81,7 @@ private:
     void useModel (const juce::String& id);
     void updateEnabled();
     void setMode (bool loop);
+void setSfxMode (bool on);   // SFX mode: the bars slider becomes seconds
     const gx::ModelSpec* sampleModel() const;   // first installed model that makes samples/loops well (Stable Audio 3)
     double effectiveBpm() const;
     void effectiveSig (int& num, int& den) const;
@@ -100,11 +101,11 @@ private:
     juce::TextButton modelBtn, helpBtn, settingsBtn;
     // prompt card
     juce::TextEditor prompt, lyrics;
-    juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, lyricsBtn, sampleBtn, fullBtn, loopBtn, layerBtn;
+    juce::TextButton guideBtn, surpriseBtn, advBtn, promptsBtn, lyricsBtn, sampleBtn, fullBtn, loopBtn, layerBtn, sfxBtn;
     // timing card
     juce::Slider barsSlider, bpmSlider, gainSlider, offsetSlider;
     juce::ComboBox sigBox, keyBox, trackBox;
-    juce::ToggleButton syncToggle, loopToggle, vocalsToggle;
+    juce::ToggleButton syncToggle, loopToggle, vocalsToggle, sfxLoopToggle;
     juce::TextButton generateBtn, logBtn, playBtn, stopBtn, rewindBtn, folderBtn, stemsBtn;
     std::array<juce::TextButton, 4> takeBtns;
     std::array<StemChip, 7> stemChips;   // 6 stems + the MIDI file
@@ -113,12 +114,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, loopAtt;
 
     std::unique_ptr<juce::Component> overlay;
-    int tick = 0, barsLoop = 4, barsFull = 32;
+    int tick = 0, barsLoop = 4, barsFull = 32, sfxSecs = 4;
     double genStart = 0.0;
     juce::String pendingModel;
     int demoOverlay = 0;
     bool demoBusy = false;
-    bool lastFailed = false, layerMode = false, sampleMode = false;
+    bool lastFailed = false, layerMode = false, sampleMode = false, sfxMode = false;
     bool generating = false, dirty = false, loadingUi = false;
     LinkArea logoLink;
     bool logoHover = false;

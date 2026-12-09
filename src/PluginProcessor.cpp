@@ -81,7 +81,7 @@ void MusicProcessor::persistClip (const std::shared_ptr<gx::Clip>& c)
         dir.getChildFile ("last-clip.flac").replaceWithData (mb.getData(), mb.getSize());
         auto* o = new juce::DynamicObject();
         o->setProperty ("bpm", c->bpm); o->setProperty ("bars", c->bars); o->setProperty ("num", c->num); o->setProperty ("den", c->den);
-        o->setProperty ("loop", c->loop); o->setProperty ("seed", c->seed); o->setProperty ("sr", c->sampleRate);
+        o->setProperty ("loop", c->loop); o->setProperty ("sfx", c->sfx); o->setProperty ("seed", c->seed); o->setProperty ("sr", c->sampleRate);
         o->setProperty ("prompt", c->prompt); o->setProperty ("name", c->name); o->setProperty ("wav", c->file.getFullPathName());
         dir.getChildFile ("last-clip.json").replaceWithText (juce::JSON::toString (juce::var (o)));
     });
@@ -103,7 +103,7 @@ void MusicProcessor::loadLastClip()
     clip->audio.setSize ((int) rd->numChannels, (int) rd->lengthInSamples);
     rd->read (&clip->audio, 0, (int) rd->lengthInSamples, 0, true, true);
     clip->sampleRate = rd->sampleRate;
-    clip->bpm = v["bpm"]; clip->bars = v["bars"]; clip->num = v["num"]; clip->den = v["den"]; clip->loop = v["loop"]; clip->seed = v["seed"];
+    clip->bpm = v["bpm"]; clip->bars = v["bars"]; clip->num = v["num"]; clip->den = v["den"]; clip->loop = v["loop"]; clip->sfx = (bool) v["sfx"]; clip->seed = v["seed"];
     clip->prompt = v["prompt"].toString(); clip->name = v["name"].toString();
     const juce::File wav (v["wav"].toString());
     if (wav.existsAsFile()) clip->file = wav;   // keeps the drag-to-DAW source if it is still there
@@ -230,7 +230,7 @@ void MusicProcessor::getStateInformation (juce::MemoryBlock& dest)
     {
         juce::ValueTree c ("clip");
         c.setProperty ("bpm", uiClip->bpm, nullptr).setProperty ("bars", uiClip->bars, nullptr).setProperty ("num", uiClip->num, nullptr)
-         .setProperty ("den", uiClip->den, nullptr).setProperty ("loop", uiClip->loop, nullptr).setProperty ("seed", uiClip->seed, nullptr)
+         .setProperty ("den", uiClip->den, nullptr).setProperty ("loop", uiClip->loop, nullptr).setProperty ("sfx", uiClip->sfx, nullptr).setProperty ("seed", uiClip->seed, nullptr)
          .setProperty ("sr", uiClip->sampleRate, nullptr).setProperty ("prompt", uiClip->prompt, nullptr).setProperty ("name", uiClip->name, nullptr)
          .setProperty ("flac", juce::var (encodeFlac (uiClip->audio, uiClip->sampleRate)), nullptr);
         state.addChild (c, -1, nullptr);
@@ -259,7 +259,7 @@ void MusicProcessor::setStateInformation (const void* data, int size)
                 rd->read (&clip->audio, 0, (int) rd->lengthInSamples, 0, true, true);
                 clip->sampleRate = rd->sampleRate;
                 clip->bpm = c.getProperty ("bpm", 120.0); clip->bars = c.getProperty ("bars", 4); clip->num = c.getProperty ("num", 4);
-                clip->den = c.getProperty ("den", 4); clip->loop = c.getProperty ("loop", true); clip->seed = c.getProperty ("seed", 0);
+                clip->den = c.getProperty ("den", 4); clip->loop = c.getProperty ("loop", true); clip->sfx = c.getProperty ("sfx", false); clip->seed = c.getProperty ("seed", 0);
                 clip->prompt = c.getProperty ("prompt").toString(); clip->name = c.getProperty ("name").toString();
                 setClip (clip, false);
             }

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
+### Added
+- SFX mode: sound effects, noises, animals and ambiences from a text prompt with the new Stable Audio 3 Small SFX model (1.6 GB, optional download, own model in the models panel). The length is set in seconds (no bars or tempo); an optional continuous loop blends the end of the sound into its start so steady sounds repeat seamlessly.
+- SFX clips keep their real length in the project and in the host playback (beat-locked, no bar grid on the waveform).
+### Changed
+- Mode buttons are narrower to make room for SFX; the models list rows are slightly more compact (nine models).
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

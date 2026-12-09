@@ -351,6 +351,28 @@ static int cmdScreenshot (const juce::File& dir, const juce::String& lang, const
     ed->setDemoState (prompt, clip);
     juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
     save (snap (*ed), dir.getChildFile ("result.png"));
+    {   // SFX mode: an effect clip (no bar grid), prompt in English
+        auto sfx = std::make_shared<Clip>();
+        sfx->sfx = true; sfx->loop = true; sfx->bpm = 100.0; sfx->bars = 1; sfx->sampleRate = 48000.0;
+        sfx->audio.setSize (2, (int) (3.0 * 48000.0));
+        juce::Random rnd (17);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < sfx->audio.getNumSamples(); ++i)
+            {
+                const double t = (double) i / 48000.0;
+                const double env = 0.55 + 0.35 * std::sin (t * juce::MathConstants<double>::twoPi * 6.0) * std::sin (t * juce::MathConstants<double>::twoPi * 0.7);
+                sfx->audio.setSample (c, i, (float) (env * (0.35 * std::sin (t * juce::MathConstants<double>::twoPi * 62.0) + 0.25 * (rnd.nextFloat() * 2.0f - 1.0f) * std::sin (t * 20.0))));
+            }
+        sfx->name = "Old diesel engine idling, steady, continuous  (seed 17)";
+        sfx->prompt = "Old diesel engine idling, steady, continuous";
+        ed->setDemoState (prompt, nullptr);
+        MusicEditor::DemoState d; d.prompt = sfx->prompt; d.mode = 4; d.bars = 3;
+        ed->setDemo (d, sfx);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        save (snap (*ed), dir.getChildFile ("sfx.png"));
+        ed->setDemoState (prompt, clip);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    }
     ed->getStage().progressFn = [] { return 0.62f; };
     ed->getStage().phaseFn = [] { return L ("Componiendo el audio...", "Composing the audio..."); };
     ed->getStage().setBusy (true);
